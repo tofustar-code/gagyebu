@@ -91,6 +91,7 @@ export function add(view) {
       }))),
       form),
     el('div', {},
+      t < S.set.open.day && el('section', { class: 'card' }, el('h2', {}, `${S.set.open.day.slice(0, 4)}년 ${+S.set.open.day.slice(5, 7)}월 1일에 시작합니다`), el('p', { class: 'dim' }, '그 전에는 자산·연금에서 계좌와 정기 내역을, 설정에서 항목과 이월 금액을 준비해 두세요. 시작일 전에 적은 내역은 남은 현금에 더하지 않습니다.')),
       list.length > 0 && el('section', { class: 'card due' }, el('div', { class: 'head' }, el('h2', {}, '정기 내역'), list.length > 1 && button('모두 넣기', () => { put(list.map((d) => d.tx)); toast(`${list.length}건을 넣었습니다.`); }, { class: 'btn small' })),
         el('ul', {}, list.map((d) => el('li', {}, el('span', { class: 'what' }, el('b', {}, d.r.name), el('small', {}, dayName(d.tx[DAY]))), el('span', { class: `sum ${d.tx[KIND]}` }, num(d.tx[AMT])),
           button('넣기', () => put([d.tx]), { class: 'btn small' }), button('건너뛰기', async (e) => { e.target.disabled = true; try { await saveSet({ rules: S.set.rules.map((r) => (r.id === d.r.id ? { ...r, skip: [...r.skip, d.ym] } : r)) }); } catch (x) { toast(x.message); e.target.disabled = false; } }, { class: 'text' }))))),

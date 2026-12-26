@@ -70,10 +70,25 @@ export async function saveSet(value) {
   keepCopy(); changed();
 }
 
+// 모든 해의 내역을 서버에서 새로 받습니다
+export async function everything() {
+  await reload();
+  if (wait.length) throw new Error('아직 저장하지 못한 내역이 있습니다. 인터넷 연결을 확인하고 다시 해 주세요.');
+  for (const y of new Set(Object.keys(S.sums).map((m) => +m.slice(0, 4)))) await needYear(y);
+  return [...S.tx.values()].sort((a, b) => (a[DAY] < b[DAY] ? -1 : 1));
+}
+// 새로 시작: 백업한 내역만 지우고 시작일을 정합니다
+export async function startOver(ids, value) {
+  for (let i = 0; i < ids.length; i += 4000) await ask('del', { ids: ids.slice(i, i + 4000) });
+  await reload();
+  await saveSet(value);
+}
+
 // ---------- 셈 ----------
 export function total(months, kind) { let n = 0; for (const m of months) for (const [c, v] of Object.entries(S.sums[m] || {})) if (cat(c).kind === kind) n += v; return n; }
 export const monthsOf = (y) => Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
-export const yearList = () => [...new Set([+today().slice(0, 4), ...Object.keys(S.sums).filter((m) => Object.values(S.sums[m]).some(Boolean)).map((m) => +m.slice(0, 4))])].sort((a, b) => a - b);
+export const startYear = () => Math.max(+today().slice(0, 4), +S.set.open.day.slice(0, 4) || 0); // 시작일이 내년이면 내년
+export const yearList = () => [...new Set([+today().slice(0, 4), startYear(), ...Object.keys(S.sums).filter((m) => Object.values(S.sums[m]).some(Boolean)).map((m) => +m.slice(0, 4))])].sort((a, b) => a - b);
 export function cash() { const from = S.set.open.day.slice(0, 7), ms = Object.keys(S.sums).filter((m) => m >= from); return S.set.open.amount + total(ms, 'in') - total(ms, 'out') - total(ms, 'save'); }
 export function acct(a) {
   const f = S.flows[a.id] || [0, 0], live = a.link && S.stock?.accounts.find((x) => x.name === a.link);
@@ -91,7 +106,7 @@ export function due() {
   const t = today(), out = [], all = [...S.tx.values()]; // 직접 적었거나 파일로 올린 같은 내역이 있으면 다시 묻지 않습니다
   for (const ym of [prev(t), t.slice(0, 7)]) for (const r of S.set.rules) {
     const amount = ruleAmount(r, ym), last = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(), day = `${ym}-${String(Math.min(r.day, last)).padStart(2, '0')}`, id = `r-${r.id}-${ym}`;
-    if (amount && day <= t && !r.skip.includes(ym) && !S.tx.has(id) && S.set.cats.some((c) => c.id === r.cat) && !all.some((t) => !t[ID].startsWith('r-') && t[CAT] === r.cat && t[AMT] === amount && t[DAY].startsWith(ym))) out.push({ r, ym, tx: [id, day, cat(r.cat).kind, r.cat, r.who, r.name, amount, r.acct, Date.now()] });
+    if (amount && day <= t && day >= S.set.open.day && !r.skip.includes(ym) && !S.tx.has(id) && S.set.cats.some((c) => c.id === r.cat) && !all.some((t) => !t[ID].startsWith('r-') && t[CAT] === r.cat && t[AMT] === amount && t[DAY].startsWith(ym))) out.push({ r, ym, tx: [id, day, cat(r.cat).kind, r.cat, r.who, r.name, amount, r.acct, Date.now()] });
   }
   return out;
 }

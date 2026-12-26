@@ -1,6 +1,6 @@
 // 한눈에: 한 해의 흐름, 항목별 합계, 연도별 누계
 import { button, el, num, short, today, won } from './common.js';
-import { KIND_NAME, S, cash, cat, monthsOf, total, yearList } from './store.js';
+import { KIND_NAME, S, cash, cat, monthsOf, startYear, total, yearList } from './store.js';
 
 const ui = { year: 0, kind: 'out' };
 const KINDS = ['in', 'out', 'save'];
@@ -16,7 +16,7 @@ export const legend = (keys) => el('ul', { class: 'legend' }, keys.map((k) => el
 
 export function overview(view) {
   const years = yearList(), now = +today().slice(0, 4);
-  if (!years.includes(ui.year)) ui.year = years.includes(now) ? now : years.at(-1);
+  if (!years.includes(ui.year)) ui.year = startYear();
   const y = ui.year, ms = monthsOf(y), v = Object.fromEntries(KINDS.map((k) => [k, total(ms, k)])), left = v.in - v.out - v.save, passed = y === now ? +today().slice(5, 7) : 12;
   const has = S.set.cats.map((c) => ({ c, n: sumCat(ms, c.id) })), list = has.filter((x) => x.c.kind === ui.kind && x.n).sort((a, b) => b.n - a.n), top = Math.max(1, ...list.map((x) => x.n)), before = monthsOf(y - 1).slice(0, passed), had = total(before, ui.kind);
   const redraw = (k, x) => { ui[k] = x; const at = scrollY; overview(view); scrollTo(0, at); };

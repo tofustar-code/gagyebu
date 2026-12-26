@@ -216,17 +216,35 @@ export function readBank(sheets) {
 
 // ---------- 확인하고 저장 ----------
 export function chooseFile() {
-  const i = el('input', { type: 'file', accept: '.xlsx,.xlsm,.csv,.txt,.tsv,.xls,.html,.htm', hidden: true, onchange: async () => {
+  const i = el('input', { type: 'file', accept: '.json,.xlsx,.xlsm,.csv,.txt,.tsv,.xls,.html,.htm', hidden: true, onchange: async () => {
     const f = i.files[0]; i.remove(); if (!f) return;
     toast('파일을 읽고 있습니다.');
-    try { const sheets = await readFile(f); if (readBook(sheets)) await showBook(sheets); else await showBank(sheets); document.querySelector('.toast')?.remove(); } catch (e) { toast(e.message); }
+    try { if (/\.json$/i.test(f.name)) { await showBackup(await f.text()); document.querySelector('.toast')?.remove(); return; } const sheets = await readFile(f); if (readBook(sheets)) await showBook(sheets); else await showBank(sheets); document.querySelector('.toast')?.remove(); } catch (e) { toast(e.message); }
   } });
   document.body.append(i); i.click();
 }
 const sumBy = (list, k) => list.filter((t) => t[KIND] === k).reduce((n, t) => n + t[AMT], 0);
-const tick = (label, note, checked, props = {}) => { const box = el('input', { type: 'checkbox', checked, ...props }); return [box, el('label', { class: 'tick' }, box, el('span', {}, label, note && el('small', {}, note)))]; };
+export const tick = (label, note, checked, props = {}) => { const box = el('input', { type: 'checkbox', checked, ...props }); return [box, el('label', { class: 'tick' }, box, el('span', {}, label, note && el('small', {}, note)))]; };
 const merge = (old, add) => [...old.filter((o) => !add.some((a) => a.id === o.id)), ...add];
 
+// 전체 백업 파일(json)을 되돌립니다
+export async function showBackup(text) {
+  let b; try { b = JSON.parse(text); } catch { /* 아래에서 알림 */ }
+  if (b?.app !== 'gagyebu' || !Array.isArray(b.tx) || !b.set) throw new Error('가계부 백업 파일이 아닙니다.');
+  const ys = [...new Set(b.tx.map((t) => t[DAY].slice(0, 4)))].sort(), [c, l] = tick('계좌, 정기 내역, 연금, 대출, 서류, 이월 금액도 백업한 때로 되돌리기', '지금 가계부에 적힌 것은 바뀝니다. 지난 내역만 보려면 고르지 마세요', false);
+  const ok = button('되돌리기', async () => {
+    ok.disabled = true;
+    try {
+      for (const y of ys) await needYear(+y);
+      const add = b.set.cats.filter((x) => !S.set.cats.some((y) => y.id === x.id)), v = c.checked ? { accts: b.set.accts, rules: b.set.rules, debts: b.set.debts, docs: b.set.docs, open: b.set.open } : {};
+      if (add.length) v.cats = [...S.set.cats, ...add];
+      if (Object.keys(v).length) await saveSet(v);
+      // 지금 없는 계좌에 이어진 내역은 계좌 없이 넣고, 지난 자료만 볼 때는 지금 계좌의 원금을 바꾸지 않습니다
+      put(b.tx.map((t) => t.map((x, i) => (i === 7 && !(c.checked && S.set.accts.some((a) => a.id === x)) ? '' : x))));
+      d.close(); location.hash = 'view'; toast('백업한 자료를 넣었습니다. 저장이 끝날 때까지 창을 닫지 마세요.');
+    } catch (e) { toast(e.message); ok.disabled = false; }
+  }, { class: 'btn main' }), d = dialog('백업 되돌리기', el('div', { class: 'found' }, el('p', {}, `${ys.join(', ')}년의 내역 ${b.tx.length}건이 들어 있습니다.`), l, el('div', { class: 'actions' }, ok)));
+}
 export async function showBook(sheets) {
   const box = el('div', { class: 'found' }), d = dialog('예전 가계부 올리기', box), pick = {};
   d.classList.add('big');
