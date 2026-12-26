@@ -1,0 +1,124 @@
+// 자료: 서버에서 받은 것과 아직 보내지 못한 것을 합쳐 들고 있습니다.
+import { ask, local, session, toast, today } from './common.js';
+export const S = { set: null, sums: {}, flows: {}, tx: new Map(), years: new Set(), stock: null, linked: false };
+export const [ID, DAY, KIND, CAT, WHO, MEMO, AMT, ACCT, AT] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+export const KIND_NAME = { out: '지출', in: '수입', save: '저축·투자' };
+const CACHE = 'gagyebu-state', WAIT = 'gagyebu-wait';
+let raw = null, changed = () => {}, syncing = null;
+let wait = [];
+try { wait = JSON.parse(local.get(WAIT)) || []; } catch { /* 처음 */ }
+export const onchange = (fn) => { changed = fn; };
+export const waiting = () => wait.length;
+export const cat = (id) => S.set.cats.find((c) => c.id === id) || { id, name: '지운 항목', kind: 'out', group: '기타', words: [], from: [], budget: 0 };
+export const cats = (kind) => S.set.cats.filter((c) => c.kind === kind && !c.off);
+
+function bump(t, sign) {
+  const m = t[DAY].slice(0, 7), b = (S.sums[m] ||= {});
+  b[t[CAT]] = (b[t[CAT]] || 0) + sign * t[AMT];
+  if (t[ACCT]) { const f = (S.flows[t[ACCT]] ||= [0, 0]); f[0] += sign * t[AMT]; if (t[AT] > (S.set.accts.find((a) => a.id === t[ACCT])?.valAt || 0)) f[1] += sign * t[AMT]; }
+}
+function lay(t) { const old = S.tx.get(t[ID]); if (old) bump(old, -1); t = [...t]; t[KIND] = cat(t[CAT]).kind; S.tx.set(t[ID], t); bump(t, 1); }
+function lift(id) { const old = S.tx.get(id); if (old) { bump(old, -1); S.tx.delete(id); } }
+export function take(s) {
+  raw = s;
+  S.set = s.set; S.sums = structuredClone(s.sums); S.flows = structuredClone(s.flows); S.stock = s.stock; S.linked = s.linked;
+  S.tx = new Map(s.tx.map((t) => [t[ID], t])); S.years = new Set([s.from, s.from + 1]);
+  for (const w of wait) if (w.d) lift(w.d); else lay(w.t);
+}
+export function keepCopy() { if (session.kept() && raw) local.set(CACHE, JSON.stringify(raw)); }
+export function cached() { try { return session.kept() ? JSON.parse(local.get(CACHE)) : null; } catch { return null; } }
+export function forget(all) { S.set = null; raw = null; S.tx = new Map(); local.set(CACHE, null); if (all) { wait = []; local.set(WAIT, null); } }
+export async function reload() { await flush(); take(await ask('state')); keepCopy(); changed(); }
+export async function needYear(y) {
+  if (S.years.has(y) || !Object.keys(S.sums).some((m) => m.startsWith(`${y}-`))) return;
+  const got = await ask('year', { year: y });
+  S.years.add(y);
+  const later = new Set(wait.map((w) => w.d || w.t[ID]));
+  for (const t of got.tx) if (!later.has(t[ID])) S.tx.set(t[ID], t); // 합계에는 이미 들어 있습니다
+}
+
+// ---------- 저장 ----------
+// 화면에는 바로 반영하고 뒤에서 보냅니다. 연결이 끊기면 기기에 두었다가 이어지면 보냅니다.
+function queue(ops) { const ids = new Set(ops.map((o) => o.d || o.t[ID])); wait = [...wait.filter((w) => !ids.has(w.d || w.t[ID])), ...ops]; local.set(WAIT, wait.length ? JSON.stringify(wait) : null); }
+export function put(list) { list.forEach(lay); queue(list.map((t) => ({ t }))); changed(); flush(); }
+export function del(ids) { ids.forEach(lift); queue(ids.map((d) => ({ d }))); changed(); flush(); }
+const obj = (t) => ({ id: t[ID], day: t[DAY], cat: t[CAT], who: t[WHO], memo: t[MEMO], amount: t[AMT], acct: t[ACCT], at: t[AT] });
+export function flush() { return (syncing ||= send().finally(() => { syncing = null; changed('sync'); })); }
+async function send() {
+  while (wait.length && session.get()) {
+    changed('sync');
+    const kind = wait[0].d ? 'd' : 't', part = [];
+    for (const w of wait) { if (!w[kind] || part.length >= 300) break; part.push(w); }
+    try { if (kind === 'd') await ask('del', { ids: part.map((w) => w.d) }); else await ask('put', { list: part.map((w) => obj(w.t)) }); }
+    catch (e) {
+      if (e.status === 400) { drop(part); toast(`저장하지 못했습니다. ${e.message}`); ask('state').then((s) => { take(s); changed(); }).catch(() => {}); continue; }
+      return; // 연결 문제나 다시 로그인: 기기에 두고 다음에 보냅니다
+    }
+    drop(part);
+    if (!wait.length && raw) { raw = { ...raw, set: S.set, sums: S.sums, flows: S.flows, tx: [...S.tx.values()].filter((t) => +t[DAY].slice(0, 4) >= raw.from) }; raw = structuredClone(raw); keepCopy(); }
+  }
+}
+function drop(part) { const gone = new Set(part); wait = wait.filter((w) => !gone.has(w)); local.set(WAIT, wait.length ? JSON.stringify(wait) : null); }
+addEventListener('online', () => flush());
+setInterval(() => { if (wait.length && navigator.onLine !== false) flush(); }, 30000);
+
+// 항목, 자산, 정기 내역처럼 한꺼번에 저장하는 것
+export async function saveSet(value) {
+  S.set = (await ask('set', { rev: S.set.rev, value })).set;
+  if (raw) { raw.set = S.set; }
+  if (value.accts) { take(await ask('state')); }
+  keepCopy(); changed();
+}
+
+// ---------- 셈 ----------
+export function total(months, kind) { let n = 0; for (const m of months) for (const [c, v] of Object.entries(S.sums[m] || {})) if (cat(c).kind === kind) n += v; return n; }
+export const monthsOf = (y) => Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+export const yearList = () => [...new Set([+today().slice(0, 4), ...Object.keys(S.sums).filter((m) => Object.values(S.sums[m]).some(Boolean)).map((m) => +m.slice(0, 4))])].sort((a, b) => a - b);
+export function cash() { const from = S.set.open.day.slice(0, 7), ms = Object.keys(S.sums).filter((m) => m >= from); return S.set.open.amount + total(ms, 'in') - total(ms, 'out') - total(ms, 'save'); }
+export function acct(a) {
+  const f = S.flows[a.id] || [0, 0], live = a.link && S.stock?.accounts.find((x) => x.name === a.link);
+  if (live) return { cost: live.cost, value: live.value, live };
+  const cost = a.base + f[0];
+  return { cost, value: a.val == null ? cost : a.val + f[1] };
+}
+// 정기 내역: 그 달의 금액(해마다 오르는 비율 반영). 그 달에 없으면 0
+export function ruleAmount(r, ym) {
+  if (!r.start || ym < r.start || (r.end && ym > r.end)) return 0;
+  const [a, b] = r.start.split('-').map(Number), [y, m] = ym.split('-').map(Number), years = Math.floor(((y - a) * 12 + m - b) / 12);
+  return Math.round(r.amount * (1 + r.up / 100) ** years / 10) * 10;
+}
+export function due() {
+  const t = today(), out = [], all = [...S.tx.values()]; // 직접 적었거나 파일로 올린 같은 내역이 있으면 다시 묻지 않습니다
+  for (const ym of [prev(t), t.slice(0, 7)]) for (const r of S.set.rules) {
+    const amount = ruleAmount(r, ym), last = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(), day = `${ym}-${String(Math.min(r.day, last)).padStart(2, '0')}`, id = `r-${r.id}-${ym}`;
+    if (amount && day <= t && !r.skip.includes(ym) && !S.tx.has(id) && S.set.cats.some((c) => c.id === r.cat) && !all.some((t) => !t[ID].startsWith('r-') && t[CAT] === r.cat && t[AMT] === amount && t[DAY].startsWith(ym))) out.push({ r, ym, tx: [id, day, cat(r.cat).kind, r.cat, r.who, r.name, amount, r.acct, Date.now()] });
+  }
+  return out;
+}
+const prev = (t) => { const d = new Date(+t.slice(0, 4), +t.slice(5, 7) - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+
+// ---------- 내용으로 항목 찾기 ----------
+const tidy = (s) => String(s).toLowerCase().replace(/[\s()[\]·.,_\-/*]/g, '');
+// 1) 전에 같은 내용을 넣은 항목 2) 항목마다 적어 둔 말 가운데 가장 길게 맞는 것 3) 비슷한 예전 내용
+export function guess(memo, kind) {
+  const q = tidy(memo);
+  if (!q) return null;
+  const list = [...S.tx.values()].filter((t) => t[KIND] === kind && t[MEMO]).sort((a, b) => b[AT] - a[AT]);
+  const same = list.find((t) => tidy(t[MEMO]) === q && !cat(t[CAT]).off);
+  if (same) return { cat: same[CAT], who: same[WHO], acct: same[ACCT] };
+  let best = null, len = 0;
+  for (const c of cats(kind)) for (const w of [c.name, ...c.words]) { const x = tidy(w); if (x && x.length > len && (x.length > 1 ? q.includes(x) : q === x)) { best = c.id; len = x.length; } }
+  if (best) return { cat: best };
+  const like = q.length > 1 && list.find((t) => { const m = tidy(t[MEMO]); return m.length > 1 && (m.includes(q) || q.includes(m)) && !cat(t[CAT]).off; });
+  return like ? { cat: like[CAT], who: like[WHO] } : null;
+}
+// '어제 이마트 3만2천', '3/5 약국 4,500원'처럼 한 줄로 적은 글을 나눕니다
+export function parseLine(s) {
+  let memo = ` ${s} `, day = '', amount = 0;
+  const now = new Date(), back = (n) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n); return d; }, f = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  memo = memo.replace(/\s(오늘|어제|그제|그저께|엊그제)\s/, (m, w) => { day = f(back({ 오늘: 0, 어제: 1 }[w] ?? 2)); return ' '; });
+  if (!day) memo = memo.replace(/\s(?:(\d{1,2})\s?[/월]\s?)(\d{1,2})일?\s/, (m, a, b) => { const d = new Date(now.getFullYear(), a - 1, +b); if (+a < 1 || +a > 12 || d.getDate() !== +b) return m; if (d > now) d.setFullYear(d.getFullYear() - 1); day = f(d); return ' '; });
+  memo = memo.replace(/\s((?:\d[\d,]*(?:\.\d+)?\s?(?:억|만|천)\s?)+(?:\d[\d,]*)?)원?\s(?!.*\d)/, (m, a) => { amount = 0; for (const [, n, u] of a.matchAll(/(\d[\d,]*(?:\.\d+)?)\s?(억|만|천)?/g)) amount += parseFloat(n.replace(/,/g, '')) * ({ 억: 1e8, 만: 1e4, 천: 1e3 }[u] || 1); amount = Math.round(amount); return ' '; });
+  if (!amount) memo = memo.replace(/\s(\d{1,3}(?:,\d{3})+|\d{3,10})\s?원?\s*$/, (m, a) => { amount = +a.replace(/,/g, ''); return ' '; });
+  return { memo: memo.replace(/\s+/g, ' ').trim(), day, amount };
+}
