@@ -1,10 +1,10 @@
 // 자료: 서버에서 받은 것과 아직 보내지 못한 것을 합쳐 들고 있습니다.
 import { ask, local, session, toast, today } from './common.js';
-export const S = { set: null, sums: {}, flows: {}, tx: new Map(), years: new Set(), stock: null, linked: false };
+export const S = { set: null, sums: {}, saved: {}, tx: new Map(), years: new Set(), stock: null, linked: false, version: 0 };
 export const [ID, DAY, KIND, CAT, WHO, MEMO, AMT, ACCT, AT] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 export const KIND_NAME = { out: '지출', in: '수입', save: '저축·투자' };
 const CACHE = 'gagyebu-state', WAIT = 'gagyebu-wait';
-let raw = null, changed = () => {}, syncing = null;
+let raw = null, changed = () => {}, syncing = null, sent = 0;
 let wait = [];
 try { wait = JSON.parse(local.get(WAIT)) || []; } catch { /* 처음 */ }
 export const onchange = (fn) => { changed = fn; };
@@ -12,29 +12,33 @@ export const waiting = () => wait.length;
 export const cat = (id) => S.set.cats.find((c) => c.id === id) || { id, name: '지운 항목', kind: 'out', group: '기타', words: [], from: [], budget: 0 };
 export const cats = (kind) => S.set.cats.filter((c) => c.kind === kind && !c.off);
 
+// saved: 시작하는 달부터 계좌마다 적은 저축. 계좌를 고르지 않았거나 지운 계좌면 ''에 모읍니다(서버의 savedOf와 같음)
 function bump(t, sign) {
   const m = t[DAY].slice(0, 7), b = (S.sums[m] ||= {});
   b[t[CAT]] = (b[t[CAT]] || 0) + sign * t[AMT];
-  if (t[ACCT]) { const f = (S.flows[t[ACCT]] ||= [0, 0]); f[0] += sign * t[AMT]; if (t[AT] > (S.set.accts.find((a) => a.id === t[ACCT])?.valAt || 0)) f[1] += sign * t[AMT]; }
+  if (cat(t[CAT]).kind === 'save' && m >= S.set.open.day.slice(0, 7)) { const k = S.set.accts.some((a) => a.id === t[ACCT]) ? t[ACCT] : ''; S.saved[k] = (S.saved[k] || 0) + sign * t[AMT]; }
 }
+const fit = (t) => { const k = cat(t[CAT]).kind; if (t[KIND] !== k) { t = [...t]; t[KIND] = k; } return t; }; // 항목의 종류를 바꿨으면 예전 내역도 따라갑니다
 function lay(t) { const old = S.tx.get(t[ID]); if (old) bump(old, -1); t = [...t]; t[KIND] = cat(t[CAT]).kind; S.tx.set(t[ID], t); bump(t, 1); }
 function lift(id) { const old = S.tx.get(id); if (old) { bump(old, -1); S.tx.delete(id); } }
 export function take(s) {
   raw = s;
-  S.set = s.set; S.sums = structuredClone(s.sums); S.flows = structuredClone(s.flows); S.stock = s.stock; S.linked = s.linked;
-  S.tx = new Map(s.tx.map((t) => [t[ID], t])); S.years = new Set([s.from, s.from + 1]);
+  S.set = s.set; S.sums = structuredClone(s.sums); S.saved = { ...s.saved }; S.version = s.version || 0; S.stock = s.stock; S.linked = s.linked;
+  S.tx = new Map(s.tx.map((t) => [t[ID], fit(t)])); S.years = new Set([s.from, s.from + 1]);
   for (const w of wait) if (w.d) lift(w.d); else lay(w.t);
 }
 export function keepCopy() { if (session.kept() && raw) local.set(CACHE, JSON.stringify(raw)); }
-export function cached() { try { return session.kept() ? JSON.parse(local.get(CACHE)) : null; } catch { return null; } }
+export function cached() { try { const c = session.kept() ? JSON.parse(local.get(CACHE)) : null; return c?.version >= 2 ? c : null; } catch { return null; } }
+// 받는 사이에 다른 내역을 저장했으면 그 내역이 빠진 자료일 수 있어 다시 받습니다
+export async function getState() { for (let i = 0; ; i++) { const n = sent, s = await ask('state'); if (n === sent || i > 2) return s; } }
 export function forget(all) { S.set = null; raw = null; S.tx = new Map(); local.set(CACHE, null); if (all) { wait = []; local.set(WAIT, null); } }
-export async function reload() { await flush(); take(await ask('state')); keepCopy(); changed(); }
+export async function reload() { await flush(); take(await getState()); keepCopy(); changed(); }
 export async function needYear(y) {
   if (S.years.has(y) || !Object.keys(S.sums).some((m) => m.startsWith(`${y}-`))) return;
   const got = await ask('year', { year: y });
   S.years.add(y);
   const later = new Set(wait.map((w) => w.d || w.t[ID]));
-  for (const t of got.tx) if (!later.has(t[ID])) S.tx.set(t[ID], t); // 합계에는 이미 들어 있습니다
+  for (const t of got.tx) if (!later.has(t[ID])) S.tx.set(t[ID], fit(t)); // 합계에는 이미 들어 있습니다
 }
 
 // ---------- 저장 ----------
@@ -51,11 +55,12 @@ async function send() {
     for (const w of wait) { if (!w[kind] || part.length >= 300) break; part.push(w); }
     try { if (kind === 'd') await ask('del', { ids: part.map((w) => w.d) }); else await ask('put', { list: part.map((w) => obj(w.t)) }); }
     catch (e) {
-      if (e.status === 400) { drop(part); toast(`저장하지 못했습니다. ${e.message}`); ask('state').then((s) => { take(s); changed(); }).catch(() => {}); continue; }
+      if (e.status === 400) { drop(part); toast(`저장하지 못했습니다. ${e.message}`); getState().then((s) => { take(s); changed(); }).catch(() => {}); continue; }
       return; // 연결 문제나 다시 로그인: 기기에 두고 다음에 보냅니다
     }
+    sent++;
     drop(part);
-    if (!wait.length && raw) { raw = { ...raw, set: S.set, sums: S.sums, flows: S.flows, tx: [...S.tx.values()].filter((t) => +t[DAY].slice(0, 4) >= raw.from) }; raw = structuredClone(raw); keepCopy(); }
+    if (!wait.length && raw) { raw = { ...raw, set: S.set, sums: S.sums, saved: S.saved, tx: [...S.tx.values()].filter((t) => +t[DAY].slice(0, 4) >= raw.from) }; raw = structuredClone(raw); keepCopy(); }
   }
 }
 function drop(part) { const gone = new Set(part); wait = wait.filter((w) => !gone.has(w)); local.set(WAIT, wait.length ? JSON.stringify(wait) : null); }
@@ -64,9 +69,9 @@ setInterval(() => { if (wait.length && navigator.onLine !== false) flush(); }, 3
 
 // 항목, 자산, 정기 내역처럼 한꺼번에 저장하는 것
 export async function saveSet(value) {
-  S.set = (await ask('set', { rev: S.set.rev, value })).set;
+  try { S.set = (await ask('set', { rev: S.set.rev, value })).set; } catch (e) { if (e.status === 409 && await reload().then(() => true, () => false)) e.message = '다른 창에서 먼저 저장해 새 내용을 받았습니다. 확인하고 한 번 더 저장해 주세요.'; throw e; } // 다른 창에서 먼저 저장했으면 새로 받아 둡니다
   if (raw) { raw.set = S.set; }
-  if (value.accts) { take(await ask('state')); }
+  if (value.accts || value.open || value.cats) { await flush(); take(await getState()); } // 계좌, 시작일, 항목이 바뀌면 합계를 다시 셉니다
   keepCopy(); changed();
 }
 
@@ -78,6 +83,7 @@ export async function everything() {
   return [...S.tx.values()].sort((a, b) => (a[DAY] < b[DAY] ? -1 : 1));
 }
 // 새로 시작: 백업한 내역만 지우고 시작일을 정합니다
+// value에 계좌를 넣을 때는 seen을 0으로 둡니다(지운 내역이 없으니까)
 export async function startOver(ids, value) {
   for (let i = 0; i < ids.length; i += 4000) await ask('del', { ids: ids.slice(i, i + 4000) });
   await reload();
@@ -90,17 +96,30 @@ export const monthsOf = (y) => Array.from({ length: 12 }, (_, i) => `${y}-${Stri
 export const startYear = () => Math.max(+today().slice(0, 4), +S.set.open.day.slice(0, 4) || 0); // 시작일이 내년이면 내년
 export const yearList = () => [...new Set([+today().slice(0, 4), startYear(), ...Object.keys(S.sums).filter((m) => Object.values(S.sums[m]).some(Boolean)).map((m) => +m.slice(0, 4))])].sort((a, b) => a - b);
 export function cash() { const from = S.set.open.day.slice(0, 7), ms = Object.keys(S.sums).filter((m) => m >= from); return S.set.open.amount + total(ms, 'in') - total(ms, 'out') - total(ms, 'save'); }
-export function acct(a) {
-  const f = S.flows[a.id] || [0, 0], live = a.link && S.stock?.accounts.find((x) => x.name === a.link);
-  if (live) return { cost: live.cost, value: live.value, live };
-  const cost = a.base + f[0];
-  return { cost, value: a.val == null ? cost : a.val + f[1] };
+// 표를 적은 뒤에 내역으로 적은 저축. 표의 숫자는 저절로 바뀌지 않고, 이만큼을 자산에 따로 더합니다
+export const later = (a) => (S.saved[a.id] || 0) - a.seen;
+export const loose = () => (S.saved[''] || 0) - (S.set.loose || 0);
+export const leftOf = (d) => Math.max(0, d.amount - d.paid);
+export function worth() {
+  const now = cash(), table = S.set.accts.reduce((n, a) => n + a.base + a.gain, 0), late = S.set.accts.reduce((n, a) => n + later(a), loose()), on = S.set.debts.filter((d) => d.count !== 0), sum = (yes) => on.filter((d) => (d.kind !== 'borrow') === yes).reduce((n, d) => n + leftOf(d), 0);
+  return { cash: now, table, late, get: sum(true), owe: sum(false), total: now + table + late + sum(true) - sum(false) };
+}
+// 저축 항목과 이름이 맞는 계좌가 하나뿐이면 미리 고릅니다
+export function matchAcct(id, who) {
+  const n = tidy(cat(id).name), l = S.set.accts.filter((a) => (!who || a.who === who) && (n === tidy(a.name) || n.includes(tidy(a.type)))), same = l.filter((a) => n === tidy(a.name));
+  return same.length === 1 ? same[0].id : l.length === 1 ? l[0].id : '';
+}
+// 예전 백업의 계좌(저절로 늘던 원금, 평가 금액)를 직접 적는 표의 줄로 바꿉니다
+export function oldAcct(a, tx) {
+  if (a.gain !== undefined) return a;
+  const mine = tx.filter((t) => t[ACCT] === a.id), sum = (l) => l.reduce((n, t) => n + t[AMT], 0), cost = a.base + sum(mine), value = a.val == null ? cost : a.val + sum(mine.filter((t) => t[AT] > (a.valAt || 0)));
+  return { id: a.id, who: a.who, type: a.type, name: a.name, org: a.org, base: cost, gain: value - cost, day: '', seen: 0, start: a.start, end: a.end, memo: a.memo };
 }
 // 정기 내역: 그 달의 금액(해마다 오르는 비율 반영). 그 달에 없으면 0
 export function ruleAmount(r, ym) {
   if (!r.start || ym < r.start || (r.end && ym > r.end)) return 0;
   const [a, b] = r.start.split('-').map(Number), [y, m] = ym.split('-').map(Number), years = Math.floor(((y - a) * 12 + m - b) / 12);
-  return Math.round(r.amount * (1 + r.up / 100) ** years / 10) * 10;
+  return r.up && years ? Math.round(r.amount * (1 + r.up / 100) ** years / 10) * 10 : r.amount; // 오른 해에만 10원 단위로 맞춥니다
 }
 export function due() {
   const t = today(), out = [], all = [...S.tx.values()]; // 직접 적었거나 파일로 올린 같은 내역이 있으면 다시 묻지 않습니다

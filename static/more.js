@@ -1,8 +1,9 @@
 // 설정: 자료 올리기, 항목, 이월 금액, 주식투자전략 연결, 로그인한 기기
 import { logout } from './app.js';
 import { ask, button, dialog, el, formDialog, moneyInput, newId, num, toast, today, won } from './common.js';
+import { SERVER } from './config.js';
 import { tick, chooseFile } from './importer.js';
-import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, acct, cash, cat, everything, reload, saveSet, startOver } from './store.js';
+import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cash, cat, everything, later, reload, saveSet, startOver } from './store.js';
 
 function editCat(c) {
   const list = S.set.cats, i = list.indexOf(c);
@@ -24,17 +25,38 @@ function link() {
   if (S.linked) return;
   formDialog('주식투자전략 연결', [{ key: 'code', label: '연결 코드', type: 'long', need: true, hint: '주식투자전략의 투자전략 화면 아래 ‘가계부 연결 코드 복사’를 눌러 붙여 넣으세요' }], {}, async (d) => { await ask('link', { code: d.code }); await reload(); toast('연결했습니다.'); });
 }
+// 모임에 보여 주기: 고른 것만 모임 서버로 보냅니다
+const SHOW = [['sum', '한 해의 수입, 지출, 저축 합계', '고르지 않은 항목의 금액도 합계에는 들어갑니다'], ['months', '달마다 수입, 지출, 저축', '고르지 않은 항목의 금액도 합계에는 들어갑니다'], ['cash', '남은 현금', ''], ['total', '우리 집 자산 합계', ''], ['debts', '빌린 돈, 빌려준 돈, 맡겨둔 돈', '이름과 남은 금액이 보입니다'], ['list', '아래에서 고른 항목의 내역', '날짜, 내용, 금액이 한 건씩 보입니다. 고르지 않으면 항목마다 합계만 보입니다']];
+function shareForm() {
+  if (S.version < 2) { toast('구글 서버 코드를 새 버전으로 배포한 뒤 쓸 수 있습니다.'); return; }
+  const s = S.set, old = s.share, whos = [...new Set(s.accts.map((a) => a.who))].filter(Boolean), error = el('p', { class: 'error', role: 'alert', hidden: true });
+  const show = SHOW.map(([k, n, note]) => [k, tick(n, note, old.show.includes(k))]), who = whos.map((w) => [w, tick(`${w}의 저축·예금·주식 표`, '', old.who.includes(w))]), cats = s.cats.filter((c) => !c.off || old.cats.includes(c.id)).map((c) => [c, tick(c.name, '', old.cats.includes(c.id))]);
+  const on = (l) => l.filter((x) => x[1][0].checked).map((x) => x[0]);
+  const group = (k, n) => { const l = cats.filter(([c]) => c.kind === k); return el('fieldset', {}, el('legend', {}, `${n} 항목`), button('모두 고르기 / 풀기', () => { const all = l.every((x) => x[1][0].checked); l.forEach((x) => { x[1][0].checked = !all; }); }, { class: 'text' }), el('div', { class: 'ticks' }, l.map((x) => x[1][1]))); };
+  const ok = button('저장', async () => {
+    const v = { show: on(show), who: on(who), cats: on(cats).map((c) => c.id) };
+    error.hidden = true;
+    if (v.show.includes('list') && !v.cats.length) { error.textContent = '내역을 보이려면 항목을 하나 넘게 골라 주세요.'; error.hidden = false; return; }
+    ok.disabled = true;
+    try { await saveSet({ share: v }); d.close(); toast('저장했습니다. 영앤부에는 길어도 3분 안에 바뀝니다.'); } catch (x) { error.textContent = x.message; error.hidden = false; ok.disabled = false; }
+  }, { class: 'btn main' });
+  const code = async (renew) => { try { const { key } = await ask('shareCode', { renew }); await navigator.clipboard.writeText(`${SERVER}|${key}`); toast('연결 코드를 복사했습니다. 모임 관리의 영앤부 > 가계부에 붙여 넣으세요.'); } catch (x) { toast(x.status ? x.message : `복사하지 못했습니다. ${x.message}`); } };
+  const d = dialog('모임에 보여 주기', el('div', { class: 'share' }, el('p', { class: 'dim' }, '고른 것만 영앤부 회원에게 보입니다. 고르지 않은 것은 모임 서버로 보내지 않습니다. 회원은 고칠 수 없습니다.'),
+    el('fieldset', {}, el('legend', {}, '합계와 자산'), show.map((x) => x[1][1]), who.map((x) => x[1][1])), Object.entries(KIND_NAME).map(([k, n]) => group(k, n)), error, el('div', { class: 'actions' }, ok),
+    el('div', { class: 'code' }, el('p', { class: 'dim' }, '처음 한 번은 연결 코드를 복사해 모임 관리 화면의 영앤부 > 가계부에 붙여 넣습니다. 코드는 다른 사람에게 보내지 마세요.'), button('연결 코드 복사', () => code(false), { class: 'btn small' }), button('코드 새로 만들기', () => { if (confirm('예전 코드로 연결한 모임은 끊깁니다. 새로 만들까요?')) code(true); }, { class: 'btn small' }))));
+  d.classList.add('big');
+}
 const give = (name, parts, type) => { const url = URL.createObjectURL(new Blob(parts, { type })); el('a', { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
 // 전체 백업: 내역과 계좌, 연금, 항목까지 한 파일에. 자료 올리기에서 되돌릴 수 있습니다
 async function backup() { const tx = await everything(); give(`가계부 백업 ${today()}.json`, [JSON.stringify({ app: 'gagyebu', version: 1, at: Date.now(), set: S.set, tx })], 'application/json'); return tx; }
 // 새로 시작하기: 백업을 받은 뒤에만 지울 수 있습니다
 function fresh() {
   const y = today() >= `${today().slice(0, 4)}-07-01` ? +today().slice(0, 4) + 1 : +today().slice(0, 4), start = el('input', { type: 'month', value: `${y}-01`, placeholder: '2027-01', required: true }), money = moneyInput({ placeholder: '0' }), info = el('p', { class: 'dim', role: 'status' }, '먼저 백업을 받아야 지울 수 있습니다.');
-  const keep = { accts: tick('계좌', '지금 금액을 원금과 평가 금액으로 이어 갑니다', false), rules: tick('정기 내역과 연금', '', false), debts: tick('빌린 돈, 빌려준 돈', '', false), docs: tick('준비할 서류', '', false) };
+  const keep = { accts: tick('저축·예금·주식 표의 금액', '고르지 않으면 줄은 두고 금액만 비웁니다', false), rules: tick('정기 내역과 연금', '', false), debts: tick('빌린 돈, 빌려준 돈, 맡겨둔 돈', '', false), docs: tick('준비할 서류', '', false) };
   let tx = null, accts = [];
   const save = button('1. 백업 받기', async () => {
     save.disabled = true;
-    try { tx = await backup(); accts = S.set.accts.map((a) => { const n = acct(a); return n.live ? a : { ...a, base: n.cost, val: a.val == null ? null : n.value, valAt: Date.now() }; }); info.textContent = `내역 ${tx.length}건을 백업했습니다. 내려받은 파일을 확인한 뒤 지우세요. 지금 남은 현금은 ${won(cash())}입니다.`; go.disabled = false; } catch (e) { toast(e.message); }
+    try { tx = await backup(); accts = S.set.accts.map((a) => ({ ...a, base: a.base + later(a), seen: 0 })); info.textContent = `내역 ${tx.length}건을 백업했습니다. 내려받은 파일을 확인한 뒤 지우세요. 지금 남은 현금은 ${won(cash())}입니다.`; go.disabled = false; } catch (e) { toast(e.message); }
     save.disabled = false;
   }, { class: 'btn' });
   const go = button('2. 지우고 새로 시작', async () => {
@@ -42,9 +64,8 @@ function fresh() {
     if (!confirm(`백업한 내역 ${tx.length}건을 가계부에서 모두 지우고 ${start.value.replace('-', '년 ')}월 1일부터 새로 시작합니다.\n지운 자료는 백업 파일로만 되돌릴 수 있습니다. 백업 파일을 확인했나요?`)) return;
     go.disabled = save.disabled = true; go.textContent = '지우는 중';
     try {
-      const v = { open: { amount: money.amount(), day: `${start.value}-01` }, accts: keep.accts[0].checked ? accts : [] };
+      const v = { open: { amount: money.amount(), day: `${start.value}-01` }, accts: keep.accts[0].checked ? accts : accts.map((a) => ({ ...a, base: 0, gain: 0, day: '' })), loose: 0 };
       for (const k of ['rules', 'debts', 'docs']) if (!keep[k][0].checked) v[k] = [];
-      if (v.rules === undefined && !v.accts.length) v.rules = S.set.rules.map((r) => ({ ...r, acct: '' }));
       await startOver(tx.map((t) => t[ID]), v);
       d.close(); location.hash = 'add'; toast('새로 시작할 준비가 끝났습니다.');
     } catch (e) { toast(`끝내지 못했습니다. 다시 눌러 주세요. ${e.message}`); go.disabled = save.disabled = false; go.textContent = '2. 지우고 새로 시작'; }
@@ -55,7 +76,7 @@ function fresh() {
 async function download(e) {
   const b = e.target; b.disabled = true;
   try {
-    const safe = (v) => `"${String(v).replace(/^[=+@-](?!\d+$)/, "'export function more(view) {").replace(/"/g, '""')}"`, rows = (await everything()).map((x) => [x[DAY], KIND_NAME[x[KIND]], cat(x[CAT]).name, x[WHO], x[MEMO], x[AMT], S.set.accts.find((a) => a.id === x[ACCT])?.name || '']);
+    const safe = (v) => `"${String(v).replace(/^[=+@-](?!\d+$)/, "'$&").replace(/"/g, '""')}"`, rows = (await everything()).map((x) => [x[DAY], KIND_NAME[x[KIND]], cat(x[CAT]).name, x[WHO], x[MEMO], x[AMT], S.set.accts.find((a) => a.id === x[ACCT])?.name || '']);
     give(`가계부 ${today()}.csv`, ['\ufeff', [['날짜', '종류', '항목', '누구', '내용', '금액', '계좌'], ...rows].map((r) => r.map(safe).join(',')).join('\r\n')], 'text/csv');
   } catch (x) { toast(x.message); }
   b.disabled = false;
@@ -70,7 +91,8 @@ export function more(view) {
       item('새로 시작하기', '백업을 받고 기존 자료를 모두 지운 뒤 새해부터 시작합니다', '시작', fresh),
       item('이월 금액', s.open.day ? `${s.open.day.slice(0, 7).replace('-', '년 ')}월부터 ${won(s.open.amount)}으로 시작` : `${won(s.open.amount)}으로 시작`, '고치기', () => formDialog('이월 금액', [{ key: 'amount', label: '처음에 있던 현금', type: 'money' }, { key: 'day', label: '언제부터', type: 'month', hint: '이 달부터의 내역으로 남은 현금을 셉니다. 비우면 모두 셉니다' }], { amount: s.open.amount, day: s.open.day.slice(0, 7) }, async (d) => { if (d.day && !/^\d{4}-\d{2}$/.test(d.day)) throw new Error('달은 2026-01처럼 적어 주세요.'); await saveSet({ open: { amount: d.amount, day: d.day ? `${d.day}-01` : '' } }); toast('저장했습니다.'); })),
       item('가족 이름', s.people.join(', '), '고치기', () => formDialog('가족 이름', [{ key: 'people', label: '쉼표로 나눠 적으세요', type: 'text', need: true, hint: '이미 적은 내역의 이름은 바뀌지 않습니다' }], { people: s.people.join(', ') }, async (d) => { await saveSet({ people: d.people.split(',').map((x) => x.trim()) }); toast('저장했습니다.'); })),
-      item('주식투자전략 연결', S.linked ? '연결되어 있습니다' : '보유 주식의 평가 금액을 자산에 더합니다', S.linked ? '끊기' : '연결', link),
+      item('주식투자전략 연결', S.linked ? '연결되어 있습니다' : '보유 주식의 원금과 수익을 자산 표에 불러옵니다', S.linked ? '끊기' : '연결', link),
+      item('모임에 보여 주기', s.share && (s.share.show.length || s.share.cats.length || s.share.who.length) ? `${s.share.show.length + s.share.cats.length + s.share.who.length}가지를 골랐습니다. 고른 것만 영앤부 회원에게 보입니다` : '영앤부의 가계부 탭에 보일 것을 고릅니다. 지금은 아무것도 보이지 않습니다', '고르기', shareForm),
       item('로그인한 기기', '잃어버린 휴대폰의 로그인을 끊을 수 있습니다', '보기', showDevices),
       item('로그아웃', '이 기기에 저장한 내역도 함께 지웁니다', '로그아웃', logout))),
     Object.entries(KIND_NAME).map(([k, n]) => el('section', { class: 'card' }, el('div', { class: 'head' }, el('h2', {}, `${n} 항목`), k === 'out' && button('항목 추가', () => editCat(), { class: 'btn small' })),

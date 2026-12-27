@@ -4,7 +4,7 @@ import { asset } from './asset.js';
 import { $, ask, el, local, session, toast } from './common.js';
 import { list } from './list.js';
 import { more } from './more.js';
-import { S, cached, flush, forget, keepCopy, onchange, take, waiting } from './store.js';
+import { S, cached, flush, forget, getState, keepCopy, onchange, take, waiting } from './store.js';
 import { overview } from './view.js';
 
 const ICON = { add: 'M12 5v14M5 12h14', list: 'M4 6h16M4 12h16M4 18h10', view: 'M5 20V10M12 20V4M19 20v-7', asset: 'M3 8h18v12H3zM3 8l3-4h12l3 4M15 14h3', more: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1' };
@@ -24,7 +24,8 @@ function draw() {
 }
 function badge() { const n = waiting(); $('#sync').textContent = n ? (navigator.onLine === false ? `연결되면 저장 ${n}건` : `저장 중 ${n}건`) : ''; }
 // 적는 중이면 화면을 다시 그리지 않습니다
-onchange((why) => { badge(); if (why !== 'sync' && !(page === 'add' && view.querySelector('form')?.dataset.busy)) draw(); });
+const typing = () => { const f = view.querySelector('form[data-busy]'); return !!f && (page === 'add' || f.contains(document.activeElement)); };
+onchange((why) => { badge(); if (why !== 'sync' && !typing()) draw(); });
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); });
 addEventListener('online', badge); addEventListener('offline', badge);
 
@@ -33,11 +34,11 @@ let asked = 0;
 async function fresh() {
   asked = Date.now();
   await flush();
-  const s = await ask('state');
+  const s = await getState();
   // 받아 오는 사이에 적은 내역은 take가 다시 얹습니다
   take(s); keepCopy();
-  if (!view.querySelector('form')?.dataset.busy && !$('dialog[open]')) draw();
-  if (S.linked) ask('stock').then((r) => { if (r.stock && r.stock.at !== S.stock?.at) { S.stock = r.stock; if (page === 'asset' && !$('dialog[open]')) draw(); } }).catch(() => {});
+  if (!typing() && !$('dialog[open]')) draw();
+  if (S.linked) ask('stock').then((r) => { if (r.stock && r.stock.at !== S.stock?.at) { S.stock = r.stock; if (page === 'asset' && !typing() && !$('dialog[open]')) draw(); } }).catch(() => {});
 }
 // 휴대폰에서 다시 열었을 때 10분이 지났으면 새로 받습니다
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.set && Date.now() - asked > 600000) fresh().catch(() => {}); });

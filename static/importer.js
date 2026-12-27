@@ -1,6 +1,6 @@
 // 자료 올리기: 예전 가계부 시트와 카드·은행 내역을 기기 안에서 읽고, 확인한 뒤 저장합니다
-import { button, dialog, el, num, toast, won } from './common.js';
-import { AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, cat, cats, del, guess, needYear, put, saveSet } from './store.js';
+import { button, dialog, el, num, toast, today, won } from './common.js';
+import { AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, cat, cats, del, guess, needYear, oldAcct, put, saveSet } from './store.js';
 
 // ---------- 파일 읽기 ----------
 // 결과: [{ name, cell: (열, 줄) => { v, f }, rows: 줄 수, cols: 열 수 }]
@@ -158,7 +158,7 @@ export function readBook(sheets, years = {}) {
     }
     return out;
   };
-  const add = (who, label, name, more) => accts.push({ id: `xa${hash(`${who}|${label}|${name}|${accts.filter((a) => a.who === who && a.name === name).length}`)}`, who, type: TYPE(label), name, org: '', base: 0, val: null, valAt: Date.now(), start: '', end: '', link: '', memo: '', ...more });
+  const add = (who, label, name, more) => accts.push({ id: `xa${hash(`${who}|${label}|${name}|${accts.filter((a) => a.who === who && a.name === name).length}`)}`, who, type: TYPE(label), name, org: '', base: 0, gain: 0, day: '', seen: 0, start: '', end: '', memo: '', ...more });
   if (inv) {
     const groups = summary(inv);
     for (const g of groups) for (const m of g.cost.f.matchAll(/E(\d+)/g)) owner[m[1]] = g;
@@ -166,10 +166,11 @@ export function readBook(sheets, years = {}) {
       const n = amountOf(inv.cell(5, r).v), g = owner[r], text = (c) => String(inv.cell(c, r).v).trim(), d = (c) => { const x = dateOf(inv.cell(c, r).v, yi); return x ? day(x) : ''; };
       if (!n || /계$/.test(text(2))) continue;
       const label = g?.label || text(2) || '투자', first = g && !g.used; if (g) g.used = true;
-      add(g?.who || '', label, (text(7) || label).slice(0, 40), { org: text(6).slice(0, 30), base: n, val: first && g.gain ? n + g.gain : null, start: d(3), end: d(4), memo: [text(8), text(9)].filter(Boolean).join(' ').slice(0, 200) });
+      add(g?.who || '', label, (text(7) || label).slice(0, 40), { org: text(6).slice(0, 30), base: n, gain: first ? g.gain : 0, start: d(3), end: d(4), memo: [text(8), text(9)].filter(Boolean).join(' ').slice(0, 200) });
     }
   }
-  if (sum) for (const g of summary(sum)) { const n = amountOf(g.cost.v); if (n && !accts.some((a) => a.who === g.who && a.type === TYPE(g.label))) add(g.who, g.label, g.label, { base: n, val: g.gain ? n + g.gain : null }); }
+  const seen = new Set(accts.map((a) => `${a.who}|${a.type}`)); // 투자 시트에서 읽은 종류만 건너뜁니다. 총괄의 연금(1), 연금(2)는 둘 다 읽습니다
+  if (sum) for (const g of summary(sum)) { const n = amountOf(g.cost.v); if ((n || g.gain) && !seen.has(`${g.who}|${TYPE(g.label)}`)) add(g.who, g.label, g.label, { base: n, gain: g.gain }); }
   // 이월 금액, 맡겨둔 돈, 대출, 서류
   let open = null; const debts = [], docs = [];
   if (sum) {
@@ -225,6 +226,15 @@ export function chooseFile() {
 }
 const sumBy = (list, k) => list.filter((t) => t[KIND] === k).reduce((n, t) => n + t[AMT], 0);
 export const tick = (label, note, checked, props = {}) => { const box = el('input', { type: 'checkbox', checked, ...props }); return [box, el('label', { class: 'tick' }, box, el('span', {}, label, note && el('small', {}, note)))]; };
+// 올린 계좌를 표의 줄과 맞춥니다. 같은 번호, 같은 이름, 같은 종류(아직 짝이 없는 줄) 순서로 찾고 없으면 새 줄을 만듭니다
+function mergeAccts(old, add) {
+  const out = old.map((a) => ({ ...a })), used = new Set(), ids = new Set(), flat = (s) => tidy(s);
+  const find = (a) => out.find((o) => !used.has(o.id) && o.id === a.id) || out.find((o) => !used.has(o.id) && o.who === a.who && flat(o.name) === flat(a.name)) || out.find((o) => !used.has(o.id) && o.who === a.who && o.type === a.type && !o.base && !o.gain && !add.some((x) => x !== a && x.who === o.who && flat(x.name) === flat(o.name)));
+  for (const a of add) { const o = find(a), row = o || { ...a }; if (o) Object.assign(o, { base: a.base, gain: a.gain, org: a.org || o.org, start: a.start || o.start, end: a.end || o.end, memo: a.memo || o.memo }); else out.push(row); row.day = today(); used.add(row.id); ids.add(row.id); }
+  return [out, ids];
+}
+// 표의 원금에 이미 들어 있는 저축을 다시 더하지 않게 표시합니다
+const settle = (ids) => saveSet({ accts: S.set.accts.map((a) => (ids.has(a.id) ? { ...a, seen: S.saved[a.id] || 0 } : a)), loose: S.saved[''] || 0 });
 const merge = (old, add) => [...old.filter((o) => !add.some((a) => a.id === o.id)), ...add];
 
 // 전체 백업 파일(json)을 되돌립니다
@@ -236,11 +246,12 @@ export async function showBackup(text) {
     ok.disabled = true;
     try {
       for (const y of ys) await needYear(+y);
-      const add = b.set.cats.filter((x) => !S.set.cats.some((y) => y.id === x.id)), v = c.checked ? { accts: b.set.accts, rules: b.set.rules, debts: b.set.debts, docs: b.set.docs, open: b.set.open } : {};
+      const add = b.set.cats.filter((x) => !S.set.cats.some((y) => y.id === x.id)), old = b.set.accts.some((a) => a.gain === undefined), accts = b.set.accts.map((a) => oldAcct(a, b.tx)), v = c.checked ? { accts: [...accts, ...(old ? S.set.accts.filter((x) => !accts.some((a) => a.id === x.id || (a.who === x.who && a.type === x.type))).map((x) => ({ ...x, base: 0, gain: 0, day: '' })) : [])], rules: b.set.rules, debts: b.set.debts, docs: b.set.docs, open: b.set.open, loose: b.set.loose || 0 } : {};
       if (add.length) v.cats = [...S.set.cats, ...add];
       if (Object.keys(v).length) await saveSet(v);
       // 지금 없는 계좌에 이어진 내역은 계좌 없이 넣고, 지난 자료만 볼 때는 지금 계좌의 원금을 바꾸지 않습니다
       put(b.tx.map((t) => t.map((x, i) => (i === 7 && !(c.checked && S.set.accts.some((a) => a.id === x)) ? '' : x))));
+      if (c.checked && old) await settle(new Set(S.set.accts.map((a) => a.id)));
       d.close(); location.hash = 'view'; toast('백업한 자료를 넣었습니다. 저장이 끝날 때까지 창을 닫지 마세요.');
     } catch (e) { toast(e.message); ok.disabled = false; }
   }, { class: 'btn main' }), d = dialog('백업 되돌리기', el('div', { class: 'found' }, el('p', {}, `${ys.join(', ')}년의 내역 ${b.tx.length}건이 들어 있습니다.`), l, el('div', { class: 'actions' }, ok)));
@@ -254,19 +265,20 @@ export async function showBook(sheets) {
     const ids = new Set(b.tx.map((t) => t[ID])), again = b.tx.filter((t) => S.tx.has(t[ID])).length, stale = [...S.tx.keys()].filter((k) => (b.hasIn && k.startsWith(`x${b.yi}-i-`) || b.hasOut && k.startsWith(`x${b.yo}-`) && !k.startsWith(`x${b.yo}-i-`)) && !ids.has(k));
     const now = new Date().getFullYear(), yearBox = (key, label, v) => el('label', { class: 'field half' }, el('span', {}, label), el('select', { value: v, onchange: (e) => { pick[key] = +e.target.value; paint(); } }, Array.from({ length: 25 }, (_, i) => now + 1 - i).concat(v > now + 1 || v < now - 23 ? [v] : []).map((y) => el('option', { value: y }, `${y}년`))));
     const [cTx, lTx] = tick(`내역 ${b.tx.length}건`, ['in', 'out', 'save'].map((k) => `${KIND_NAME[k]} ${won(sumBy(b.tx, k))}`).join(' · '), b.tx.length > 0, { disabled: !b.tx.length }), [cOld, lOld] = tick(`파일에서 없어진 ${stale.length}건 지우기`, '지난번에 이 파일로 올렸지만 지금 파일에는 없는 내역입니다', true);
-    const fresh = Math.max(b.yi, b.yo) >= now, [cA, lA] = tick(`계좌 ${b.accts.length}개`, b.accts.map((a) => `${a.who} ${a.name}`).join(', '), !S.set.accts.length || fresh), [cD, lD] = tick(`빌린 돈과 맡겨둔 돈 ${b.debts.length}건`, '', !S.set.debts.length || fresh), [cP, lP] = tick(`준비할 서류 ${b.docs.length}개`, '', !S.set.docs.length), [cO, lO] = tick(`이월 금액 ${b.open ? won(b.open.amount) : ''}`, `${b.open?.day.slice(0, 4)}년 1월에 이 금액으로 시작합니다`, !!b.open && (!S.set.open.day || S.set.open.day >= b.open.day));
+    const fresh = Math.max(b.yi, b.yo) >= now, [cA, lA] = tick(`계좌 ${b.accts.length}개`, b.accts.map((a) => `${a.who} ${a.name}`).join(', '), !S.set.accts.some((a) => a.base || a.gain) || fresh), [cD, lD] = tick(`빌린 돈과 맡겨둔 돈 ${b.debts.length}건`, '', !S.set.debts.length || fresh), [cP, lP] = tick(`준비할 서류 ${b.docs.length}개`, '', !S.set.docs.length), [cO, lO] = tick(`이월 금액 ${b.open ? won(b.open.amount) : ''}`, `${b.open?.day.slice(0, 4)}년 1월에 이 금액으로 시작합니다`, !!b.open && (!S.set.open.day || S.set.open.day >= b.open.day));
     const by = new Map(); for (const t of b.tx) { const k = t[CAT], x = by.get(k) || [0, 0]; x[0]++; x[1] += t[AMT]; by.set(k, x); }
     const ok = button('올리기', async () => {
       ok.disabled = true;
       try {
-        const v = {};
-        if (cA.checked && b.accts.length) v.accts = merge(S.set.accts, b.accts.map((a) => ({ ...a, link: S.set.accts.find((x) => x.id === a.id)?.link || '', base: a.base - (S.flows[a.id]?.[0] || 0) })));
-        if (cD.checked && b.debts.length) v.debts = merge(S.set.debts, b.debts);
+        const v = {}; let rows = null;
+        if (cA.checked && b.accts.length) [v.accts, rows] = mergeAccts(S.set.accts, b.accts);
+        if (cD.checked && b.debts.length) v.debts = merge(S.set.debts, b.debts.map((x) => ({ ...x, count: S.set.debts.find((o) => o.id === x.id)?.count ?? 1 })));
         if (cP.checked && b.docs.length) v.docs = merge(S.set.docs, b.docs.map((x) => ({ ...x, done: S.set.docs.find((o) => o.id === x.id)?.done || 0 })));
         if (cO.checked && b.open) v.open = b.open;
         if (Object.keys(v).length) await saveSet(v);
         if (cTx.checked && b.tx.length) put(b.tx);
         if (stale.length && cOld.checked) del(stale);
+        if (rows) await settle(rows);
         d.close(); location.hash = 'view'; toast('자료를 올렸습니다. 저장이 끝날 때까지 창을 닫지 마세요.');
       } catch (e) { toast(e.message); ok.disabled = false; }
     }, { class: 'btn main', disabled: !(b.tx.length || b.accts.length || b.debts.length || b.docs.length || b.open) });
