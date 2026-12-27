@@ -82,7 +82,7 @@ async function download(e) {
   b.disabled = false;
 }
 export function more(view) {
-  const s = S.set, item = (title, note, label, fn) => el('li', {}, el('span', { class: 'what' }, el('b', {}, title), el('small', {}, note)), button(label, fn, { class: 'btn small' }));
+  const s = S.set, item = (title, note, label, fn) => el('li', {}, el('span', { class: 'what' }, el('b', {}, title), el('small', {}, note)), button(label, fn, { class: 'btn small' })), install = window.appInstall?.('btn small');
   view.replaceChildren(el('div', { class: 'narrow' }, el('h1', {}, '설정'),
     el('section', { class: 'card' }, el('ul', { class: 'items' },
       item('자료 올리기', '예전 가계부 시트(xlsx), 카드·은행 내역(xlsx, csv), 백업 파일(json)', '파일 고르기', chooseFile),
@@ -93,6 +93,7 @@ export function more(view) {
       item('가족 이름', s.people.join(', '), '고치기', () => formDialog('가족 이름', [{ key: 'people', label: '쉼표로 나눠 적으세요', type: 'text', need: true, hint: '이미 적은 내역의 이름은 바뀌지 않습니다' }], { people: s.people.join(', ') }, async (d) => { await saveSet({ people: d.people.split(',').map((x) => x.trim()) }); toast('저장했습니다.'); })),
       item('주식투자전략 연결', S.linked ? '연결되어 있습니다' : '보유 주식의 원금과 수익을 자산 표에 불러옵니다', S.linked ? '끊기' : '연결', link),
       item('모임에 보여 주기', s.share && (s.share.show.length || s.share.cats.length || s.share.who.length) ? `${s.share.show.length + s.share.cats.length + s.share.who.length}가지를 골랐습니다. 고른 것만 영앤부 회원에게 보입니다` : '영앤부의 가계부 탭에 보일 것을 고릅니다. 지금은 아무것도 보이지 않습니다', '고르기', shareForm),
+      install && el('li', {}, el('span', { class: 'what' }, el('b', {}, '앱 설치'), el('small', {}, '홈 화면의 아이콘으로 바로 엽니다')), install),
       item('로그인한 기기', '잃어버린 휴대폰의 로그인을 끊을 수 있습니다', '보기', showDevices),
       item('로그아웃', '이 기기에 저장한 내역도 함께 지웁니다', '로그아웃', logout))),
     Object.entries(KIND_NAME).map(([k, n]) => el('section', { class: 'card' }, el('div', { class: 'head' }, el('h2', {}, `${n} 항목`), k === 'out' && button('항목 추가', () => editCat(), { class: 'btn small' })),
