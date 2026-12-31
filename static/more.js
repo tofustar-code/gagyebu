@@ -52,7 +52,7 @@ async function backup() { const tx = await everything(); give(`가계부 백업 
 // 새로 시작하기: 백업을 받은 뒤에만 지울 수 있습니다
 function fresh() {
   const y = today() >= `${today().slice(0, 4)}-07-01` ? +today().slice(0, 4) + 1 : +today().slice(0, 4), start = el('input', { type: 'month', value: `${y}-01`, placeholder: '2027-01', required: true }), money = moneyInput({ placeholder: '0' }), info = el('p', { class: 'dim', role: 'status' }, '먼저 백업을 받아야 지울 수 있습니다.');
-  const keep = { accts: tick('저축·예금·주식 표의 금액', '고르지 않으면 줄은 두고 금액만 비웁니다', false), rules: tick('정기 내역과 연금', '', false), debts: tick('빌린 돈, 빌려준 돈, 맡겨둔 돈', '', false), docs: tick('준비할 서류', '', false) };
+  const keep = { accts: tick('저축·예금·주식 표의 금액', '고르지 않으면 줄은 두고 금액만 비웁니다', false), rules: tick('정기 내역과 연금', '', false), debts: tick('빌린 돈, 빌려준 돈, 맡겨둔 돈', '', false) };
   let tx = null, accts = [];
   const save = button('1. 백업 받기', async () => {
     save.disabled = true;
@@ -64,8 +64,8 @@ function fresh() {
     if (!confirm(`백업한 내역 ${tx.length}건을 가계부에서 모두 지우고 ${start.value.replace('-', '년 ')}월 1일부터 새로 시작합니다.\n지운 자료는 백업 파일로만 되돌릴 수 있습니다. 백업 파일을 확인했나요?`)) return;
     go.disabled = save.disabled = true; go.textContent = '지우는 중';
     try {
-      const v = { open: { amount: money.amount(), day: `${start.value}-01` }, accts: keep.accts[0].checked ? accts : accts.map((a) => ({ ...a, base: 0, gain: 0, day: '' })), loose: 0 };
-      for (const k of ['rules', 'debts', 'docs']) if (!keep[k][0].checked) v[k] = [];
+      const v = { open: { amount: money.amount(), day: `${start.value}-01` }, accts: keep.accts[0].checked ? accts : accts.map((a) => ({ ...a, base: 0, gain: 0, day: '' })), loose: 0, docs: [] };
+      for (const k of ['rules', 'debts']) if (!keep[k][0].checked) v[k] = [];
       await startOver(tx.map((t) => t[ID]), v);
       d.close(); location.hash = 'add'; toast('새로 시작할 준비가 끝났습니다.');
     } catch (e) { toast(`끝내지 못했습니다. 다시 눌러 주세요. ${e.message}`); go.disabled = save.disabled = false; go.textContent = '2. 지우고 새로 시작'; }

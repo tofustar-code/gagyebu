@@ -9,11 +9,13 @@ let wait = [];
 try { wait = JSON.parse(local.get(WAIT)) || []; } catch { /* 처음 */ }
 export const onchange = (fn) => { changed = fn; };
 export const waiting = () => wait.length;
-export const cat = (id) => S.set.cats.find((c) => c.id === id) || { id, name: '지운 항목', kind: 'out', group: '기타', words: [], from: [], budget: 0 };
+let book = null, index = new Map(); // 항목은 셈할 때마다 찾으므로 표로 만들어 둡니다
+export const cat = (id) => { if (book !== S.set.cats) { book = S.set.cats; index = new Map(book.map((c) => [c.id, c])); } return index.get(id) || { id, name: '지운 항목', kind: 'out', group: '기타', words: [], from: [], budget: 0 }; };
 export const cats = (kind) => S.set.cats.filter((c) => c.kind === kind && !c.off);
 
 // saved: 시작하는 달부터 계좌마다 적은 저축. 계좌를 고르지 않았거나 지운 계좌면 ''에 모읍니다(서버의 savedOf와 같음)
 function bump(t, sign) {
+  lined = {};
   const m = t[DAY].slice(0, 7), b = (S.sums[m] ||= {});
   b[t[CAT]] = (b[t[CAT]] || 0) + sign * t[AMT];
   if (cat(t[CAT]).kind === 'save' && m >= S.set.open.day.slice(0, 7)) { const k = S.set.accts.some((a) => a.id === t[ACCT]) ? t[ACCT] : ''; S.saved[k] = (S.saved[k] || 0) + sign * t[AMT]; }
@@ -22,7 +24,7 @@ const fit = (t) => { const k = cat(t[CAT]).kind; if (t[KIND] !== k) { t = [...t]
 function lay(t) { const old = S.tx.get(t[ID]); if (old) bump(old, -1); t = [...t]; t[KIND] = cat(t[CAT]).kind; S.tx.set(t[ID], t); bump(t, 1); }
 function lift(id) { const old = S.tx.get(id); if (old) { bump(old, -1); S.tx.delete(id); } }
 export function take(s) {
-  raw = s;
+  raw = s; lined = {};
   S.set = s.set; S.sums = structuredClone(s.sums); S.saved = { ...s.saved }; S.version = s.version || 0; S.stock = s.stock; S.linked = s.linked;
   S.tx = new Map(s.tx.map((t) => [t[ID], fit(t)])); S.years = new Set([s.from, s.from + 1]);
   for (const w of wait) if (w.d) lift(w.d); else lay(w.t);
@@ -31,12 +33,12 @@ export function keepCopy() { if (session.kept() && raw) local.set(CACHE, JSON.st
 export function cached() { try { const c = session.kept() ? JSON.parse(local.get(CACHE)) : null; return c?.version >= 2 ? c : null; } catch { return null; } }
 // 받는 사이에 다른 내역을 저장했으면 그 내역이 빠진 자료일 수 있어 다시 받습니다
 export async function getState() { for (let i = 0; ; i++) { const n = sent, s = await ask('state'); if (n === sent || i > 2) return s; } }
-export function forget(all) { S.set = null; raw = null; S.tx = new Map(); local.set(CACHE, null); if (all) { wait = []; local.set(WAIT, null); } }
+export function forget(all) { S.set = null; raw = null; lined = {}; S.tx = new Map(); local.set(CACHE, null); if (all) { wait = []; local.set(WAIT, null); } }
 export async function reload() { await flush(); take(await getState()); keepCopy(); changed(); }
 export async function needYear(y) {
   if (S.years.has(y) || !Object.keys(S.sums).some((m) => m.startsWith(`${y}-`))) return;
   const got = await ask('year', { year: y });
-  S.years.add(y);
+  S.years.add(y); lined = {};
   const later = new Set(wait.map((w) => w.d || w.t[ID]));
   for (const t of got.tx) if (!later.has(t[ID])) S.tx.set(t[ID], fit(t)); // 합계에는 이미 들어 있습니다
 }
@@ -49,16 +51,18 @@ export function del(ids) { ids.forEach(lift); queue(ids.map((d) => ({ d }))); ch
 const obj = (t) => ({ id: t[ID], day: t[DAY], cat: t[CAT], who: t[WHO], memo: t[MEMO], amount: t[AMT], acct: t[ACCT], at: t[AT] });
 export function flush() { return (syncing ||= send().finally(() => { syncing = null; changed('sync'); })); }
 async function send() {
+  let most = 300; // 서버가 받지 않은 묶음은 반씩 나눠, 잘못된 내역 하나만 빼고 나머지는 저장합니다
   while (wait.length && session.get()) {
     changed('sync');
     const kind = wait[0].d ? 'd' : 't', part = [];
-    for (const w of wait) { if (!w[kind] || part.length >= 300) break; part.push(w); }
+    for (const w of wait) { if (!w[kind] || part.length >= most) break; part.push(w); }
     try { if (kind === 'd') await ask('del', { ids: part.map((w) => w.d) }); else await ask('put', { list: part.map((w) => obj(w.t)) }); }
     catch (e) {
+      if (e.status === 400 && part.length > 1) { most = Math.ceil(part.length / 2); continue; }
       if (e.status === 400) { drop(part); toast(`저장하지 못했습니다. ${e.message}`); getState().then((s) => { take(s); changed(); }).catch(() => {}); continue; }
       return; // 연결 문제나 다시 로그인: 기기에 두고 다음에 보냅니다
     }
-    sent++;
+    sent++; most = Math.min(300, most * 2);
     drop(part);
     if (!wait.length && raw) { raw = { ...raw, set: S.set, sums: S.sums, saved: S.saved, tx: [...S.tx.values()].filter((t) => +t[DAY].slice(0, 4) >= raw.from) }; raw = structuredClone(raw); keepCopy(); }
   }
@@ -121,11 +125,15 @@ export function ruleAmount(r, ym) {
   const [a, b] = r.start.split('-').map(Number), [y, m] = ym.split('-').map(Number), years = Math.floor(((y - a) * 12 + m - b) / 12);
   return r.up && years ? Math.round(r.amount * (1 + r.up / 100) ** years / 10) * 10 : r.amount; // 오른 해에만 10원 단위로 맞춥니다
 }
+export const ruleDay = (r, ym) => `${ym}-${String(Math.min(r.day, new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate())).padStart(2, '0')}`; // 31일이 없는 달은 마지막 날
+export const ruleId = (r, ym) => `r-${r.id}-${ym}`;
 export function due() {
-  const t = today(), out = [], all = [...S.tx.values()]; // 직접 적었거나 파일로 올린 같은 내역이 있으면 다시 묻지 않습니다
+  const t = today(), out = [], all = [...S.tx.values()], met = new Set(); // 직접 적은 내역 하나는 정기 내역 하나와만 짝을 짓습니다. 직접 적었거나 파일로 올린 같은 내역이 있으면 다시 묻지 않습니다
   for (const ym of [prev(t), t.slice(0, 7)]) for (const r of S.set.rules) {
-    const amount = ruleAmount(r, ym), last = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(), day = `${ym}-${String(Math.min(r.day, last)).padStart(2, '0')}`, id = `r-${r.id}-${ym}`;
-    if (amount && day <= t && day >= S.set.open.day && !r.skip.includes(ym) && !S.tx.has(id) && S.set.cats.some((c) => c.id === r.cat) && !all.some((t) => !t[ID].startsWith('r-') && t[CAT] === r.cat && t[AMT] === amount && t[DAY].startsWith(ym))) out.push({ r, ym, tx: [id, day, cat(r.cat).kind, r.cat, r.who, r.name, amount, r.acct, Date.now()] });
+    const amount = ruleAmount(r, ym), day = ruleDay(r, ym), id = ruleId(r, ym);
+    if (!amount || day > t || day < S.set.open.day || r.skip.includes(ym) || S.tx.has(id) || !S.set.cats.some((c) => c.id === r.cat)) continue;
+    const mine = all.find((x) => !met.has(x[ID]) && !x[ID].startsWith('r-') && x[CAT] === r.cat && x[AMT] === amount && x[DAY].startsWith(ym));
+    if (mine) met.add(mine[ID]); else out.push({ r, ym, tx: [id, day, cat(r.cat).kind, r.cat, r.who, r.name, amount, r.acct, Date.now()] });
   }
   return out;
 }
@@ -133,11 +141,14 @@ const prev = (t) => { const d = new Date(+t.slice(0, 4), +t.slice(5, 7) - 2, 1);
 
 // ---------- 내용으로 항목 찾기 ----------
 const tidy = (s) => String(s).toLowerCase().replace(/[\s()[\]·.,_\-/*]/g, '');
+// 글자를 칠 때마다 모든 내역을 다시 줄 세우지 않게, 내역이 바뀔 때만 만듭니다
+let lined = {};
+function recent(kind) { return (lined[kind] ||= [...S.tx.values()].filter((t) => t[KIND] === kind && t[MEMO]).sort((a, b) => b[AT] - a[AT])); }
 // 1) 전에 같은 내용을 넣은 항목 2) 항목마다 적어 둔 말 가운데 가장 길게 맞는 것 3) 비슷한 예전 내용
 export function guess(memo, kind) {
   const q = tidy(memo);
   if (!q) return null;
-  const list = [...S.tx.values()].filter((t) => t[KIND] === kind && t[MEMO]).sort((a, b) => b[AT] - a[AT]);
+  const list = recent(kind);
   const same = list.find((t) => tidy(t[MEMO]) === q && !cat(t[CAT]).off);
   if (same) return { cat: same[CAT], who: same[WHO], acct: same[ACCT] };
   let best = null, len = 0;
@@ -146,13 +157,22 @@ export function guess(memo, kind) {
   const like = q.length > 1 && list.find((t) => { const m = tidy(t[MEMO]); return m.length > 1 && (m.includes(q) || q.includes(m)) && !cat(t[CAT]).off; });
   return like ? { cat: like[CAT], who: like[WHO] } : null;
 }
+// '1억 2천만', '3천5백만', '3만2천': 억과 만에서 끊고, 그 안의 천, 백, 십을 더합니다
+function korean(s) {
+  let all = 0, part = 0;
+  for (const [, n, u] of s.matchAll(/(\d[\d,]*(?:\.\d+)?)?\s?([억만천백십])?/g)) {
+    const v = n ? parseFloat(n.replace(/,/g, '')) : 0;
+    if (u === '억' || u === '만') { all += (part + v) * (u === '억' ? 1e8 : 1e4); part = 0; } else part += v * ({ 천: 1e3, 백: 100, 십: 10 }[u] || 1);
+  }
+  return Math.round(all + part);
+}
 // '어제 이마트 3만2천', '3/5 약국 4,500원'처럼 한 줄로 적은 글을 나눕니다
 export function parseLine(s) {
   let memo = ` ${s} `, day = '', amount = 0;
   const now = new Date(), back = (n) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n); return d; }, f = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   memo = memo.replace(/\s(오늘|어제|그제|그저께|엊그제)\s/, (m, w) => { day = f(back({ 오늘: 0, 어제: 1 }[w] ?? 2)); return ' '; });
   if (!day) memo = memo.replace(/\s(?:(\d{1,2})\s?[/월]\s?)(\d{1,2})일?\s/, (m, a, b) => { const d = new Date(now.getFullYear(), a - 1, +b); if (+a < 1 || +a > 12 || d.getDate() !== +b) return m; if (d > now) d.setFullYear(d.getFullYear() - 1); day = f(d); return ' '; });
-  memo = memo.replace(/\s((?:\d[\d,]*(?:\.\d+)?\s?(?:억|만|천)\s?)+(?:\d[\d,]*)?)원?\s(?!.*\d)/, (m, a) => { amount = 0; for (const [, n, u] of a.matchAll(/(\d[\d,]*(?:\.\d+)?)\s?(억|만|천)?/g)) amount += parseFloat(n.replace(/,/g, '')) * ({ 억: 1e8, 만: 1e4, 천: 1e3 }[u] || 1); amount = Math.round(amount); return ' '; });
+  memo = memo.replace(/\s((?:\d[\d,]*(?:\.\d+)?\s?[억만천백십]{1,2}\s?)+(?:\d[\d,]*)?)원?\s(?!.*\d)/, (m, a) => { amount = korean(a); return ' '; });
   if (!amount) memo = memo.replace(/\s(\d{1,3}(?:,\d{3})+|\d{3,10})\s?원?\s*$/, (m, a) => { amount = +a.replace(/,/g, ''); return ' '; });
   return { memo: memo.replace(/\s+/g, ' ').trim(), day, amount };
 }

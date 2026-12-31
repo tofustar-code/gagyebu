@@ -108,7 +108,7 @@ export function moneyInput(props = {}) {
 // ---------- 글자 ----------
 export const num = (n) => (Math.round(n) || 0).toLocaleString('ko-KR');
 export const won = (n) => `${num(n)}원`;
-export const short = (n) => { const a = Math.abs(n), s = n < 0 ? '-' : ''; return a >= 1e8 ? `${s}${+(a / 1e8).toFixed(a >= 1e10 ? 0 : 2)}억` : a >= 1e4 ? `${s}${Math.round(a / 1e4).toLocaleString('ko-KR')}만` : `${s}${num(a)}`; };
+export const short = (n) => { const a = Math.abs(n), s = n < 0 ? '-' : ''; return a >= 99995000 ? `${s}${+(a / 1e8).toFixed(a >= 1e10 ? 0 : 2)}억` : a >= 1e4 ? `${s}${Math.round(a / 1e4).toLocaleString('ko-KR')}만` : `${s}${num(a)}`; };
 const p2 = (n) => String(n).padStart(2, '0');
 export const iso = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 export const today = () => iso(new Date());
