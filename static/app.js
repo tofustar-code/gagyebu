@@ -1,18 +1,20 @@
 // 로그인과 화면 이동
-import { add } from './add.js';
-import { asset } from './asset.js';
-import { $, ask, el, local, session, toast } from './common.js';
-import { list } from './list.js';
-import { more } from './more.js';
-import { S, cached, flush, forget, getState, keepCopy, onchange, take, waiting } from './store.js';
-import { overview } from './view.js';
+import { add } from './add.js?v=1';
+import { asset } from './asset.js?v=1';
+import { $, ask, el, local, session, toast } from './common.js?v=1';
+import { list } from './list.js?v=1';
+import { more } from './more.js?v=1';
+import { S, cached, flush, forget, getState, keepCopy, onchange, take, waiting } from './store.js?v=1';
+import { overview, start } from './view.js?v=1';
 
-const ICON = { add: 'M12 5v14M5 12h14', list: 'M4 6h16M4 12h16M4 18h10', view: 'M5 20V10M12 20V4M19 20v-7', asset: 'M3 8h18v12H3zM3 8l3-4h12l3 4M15 14h3', more: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1' };
-const PAGES = { add: ['적기', add], list: ['내역', list], view: ['한눈에', overview], asset: ['자산·연금', asset], more: ['설정', more] };
+const ICON = { add: 'M12 5v14M5 12h14', list: 'M4 6h16M4 12h16M4 18h10', view: 'M5 20V10M12 20V4M19 20v-7', young: 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2 20c0-3.5 2.5-6 6-6s6 2.5 6 6M16 11a3 3 0 1 0 0-6M17 14c3 .4 5 2.7 5 6', asset: 'M3 8h18v12H3zM3 8l3-4h12l3 4M15 14h3', more: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1' };
+const PAGES = { add: ['적기', add], view: ['한눈에', overview], list: ['내역', list], asset: ['자산·연금', asset], more: ['설정', more] };
+// 한눈에를 누르면 늘 연도별부터 보여 줍니다. 뒤로 가기로 돌아오면 보던 달이 그대로 있습니다
+const MENU = ['add', 'view', 'list', 'asset', 'young', 'more'], LINK = { young: ['영앤부', '../moim/young/'] }; // 영앤부는 모임 사이트로 갑니다
 const view = $('#view');
 let page = '';
 function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; }
-$('#nav').append(...Object.entries(PAGES).map(([k, v]) => el('a', { href: `#${k}` }, icon(ICON[k]), v[0])));
+$('#nav').append(...MENU.map((k) => el('a', { href: LINK[k]?.[1] || `#${k}`, onclick: k === 'view' ? () => { start(); if (page === 'view') { draw(); scrollTo(0, 0); } } : null }, icon(ICON[k]), (LINK[k] || PAGES[k])[0])));
 
 function draw() {
   if (!S.set) return;
@@ -57,6 +59,7 @@ $('#login').addEventListener('submit', async (e) => {
   try {
     const r = await ask('login', { password: f.password.value, keep });
     session.set(r.admin, keep); local.set('gagyebu-keep', keep ? '1' : null);
+    if (keep) navigator.storage?.persist?.().catch(() => {}); // 기기에 둔 자료를 브라우저가 마음대로 지우지 않게 부탁합니다
     f.password.value = ''; asked = Date.now(); take(r.state); keepCopy(); show(); flush();
     if (S.linked) fresh().catch(() => {});
   } catch (x) { err.textContent = x.message; err.hidden = false; }

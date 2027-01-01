@@ -1,5 +1,5 @@
 // 자료: 서버에서 받은 것과 아직 보내지 못한 것을 합쳐 들고 있습니다.
-import { ask, local, session, toast, today } from './common.js';
+import { ask, local, session, toast, today } from './common.js?v=1';
 export const S = { set: null, sums: {}, saved: {}, tx: new Map(), years: new Set(), stock: null, linked: false, version: 0 };
 export const [ID, DAY, KIND, CAT, WHO, MEMO, AMT, ACCT, AT] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 export const KIND_NAME = { out: '지출', in: '수입', save: '저축·투자' };
@@ -72,8 +72,9 @@ addEventListener('online', () => flush());
 setInterval(() => { if (wait.length && navigator.onLine !== false) flush(); }, 30000);
 
 // 항목, 자산, 정기 내역처럼 한꺼번에 저장하는 것
-export async function saveSet(value) {
-  try { S.set = (await ask('set', { rev: S.set.rev, value })).set; } catch (e) { if (e.status === 409 && await reload().then(() => true, () => false)) e.message = '다른 창에서 먼저 저장해 새 내용을 받았습니다. 확인하고 한 번 더 저장해 주세요.'; throw e; } // 다른 창에서 먼저 저장했으면 새로 받아 둡니다
+// move: 지우는 항목의 내역을 옮길 곳 { 지울 항목: 옮길 항목 }
+export async function saveSet(value, move) {
+  try { S.set = (await ask('set', { rev: S.set.rev, value, move })).set; } catch (e) { if (e.status === 409 && await reload().then(() => true, () => false)) e.message = '다른 창에서 먼저 저장해 새 내용을 받았습니다. 확인하고 한 번 더 저장해 주세요.'; throw e; } // 다른 창에서 먼저 저장했으면 새로 받아 둡니다
   if (raw) { raw.set = S.set; }
   if (value.accts || value.open || value.cats) { await flush(); take(await getState()); } // 계좌, 시작일, 항목이 바뀌면 합계를 다시 셉니다
   keepCopy(); changed();
@@ -99,6 +100,14 @@ export function total(months, kind) { let n = 0; for (const m of months) for (co
 export const monthsOf = (y) => Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
 export const startYear = () => Math.max(+today().slice(0, 4), +S.set.open.day.slice(0, 4) || 0); // 시작일이 내년이면 내년
 export const yearList = () => [...new Set([+today().slice(0, 4), startYear(), ...Object.keys(S.sums).filter((m) => Object.values(S.sums[m]).some(Boolean)).map((m) => +m.slice(0, 4))])].sort((a, b) => a - b);
+// 이어진 달 ms의 셈: 이월 + 수입 - 지출 - 저축 = 남은 돈. 시작하는 달 전의 내역은 현금에 더하지 않으므로 이월을 셈하지 않습니다(old)
+export function flow(ms) {
+  const from = S.set.open.day.slice(0, 7), old = ms.at(-1) < from, use = old ? ms : ms.filter((m) => m >= from), past = Object.keys(S.sums).filter((m) => m >= from && m < use[0] && Object.values(S.sums[m]).some(Boolean));
+  const o = { old, use, first: !past.length, in: total(use, 'in'), out: total(use, 'out'), save: total(use, 'save'), cut: ms.some((m) => !use.includes(m) && Object.values(S.sums[m] || {}).some(Boolean)) };
+  o.carry = old ? 0 : S.set.open.amount + total(past, 'in') - total(past, 'out') - total(past, 'save');
+  o.left = o.carry + o.in - o.out - o.save;
+  return o;
+}
 export function cash() { const from = S.set.open.day.slice(0, 7), ms = Object.keys(S.sums).filter((m) => m >= from); return S.set.open.amount + total(ms, 'in') - total(ms, 'out') - total(ms, 'save'); }
 // 표를 적은 뒤에 내역으로 적은 저축. 표의 숫자는 저절로 바뀌지 않고, 이만큼을 자산에 따로 더합니다
 export const later = (a) => (S.saved[a.id] || 0) - a.seen;

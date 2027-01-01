@@ -1,7 +1,7 @@
 // 적기: 금액과 내용을 넣으면 항목을 스스로 찾습니다
-import { button, dayName, el, iso, moneyInput, newId, num, shift, short, toast, today, won } from './common.js';
-import { pace, soonCard } from './month.js';
-import { ACCT, AMT, AT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cat, cats, del, due, guess, matchAcct, parseLine, put, saveSet, total } from './store.js';
+import { button, dayName, el, iso, moneyInput, newId, num, shift, toast, today, won } from './common.js?v=1';
+import { soonCard } from './month.js?v=1';
+import { ACCT, AMT, AT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cat, cats, del, due, guess, matchAcct, parseLine, put, saveSet, total } from './store.js?v=1';
 
 const last = { kind: 'out', who: '' };
 // 적기 화면과 고치기 창이 함께 쓰는 양식. t: 고칠 내역
@@ -81,7 +81,7 @@ export function editTx(t) {
 }
 
 export function add(view) {
-  const t = today(), ym = t.slice(0, 7), spent = total([ym], 'out'), limit = cats('out').filter((c) => c.budget), budget = limit.reduce((a, c) => a + c.budget, 0), used = limit.reduce((a, c) => a + (S.sums[ym]?.[c.id] || 0), 0), before = total([shift(ym, -1)], 'out');
+  const t = today(), ym = t.slice(0, 7), spent = total([ym], 'out'), before = total([shift(ym, -1)], 'out');
   const recent = [...S.tx.values()].filter((x) => !x[ID].startsWith('x')).sort((a, b) => b[AT] - a[AT]).slice(0, 6), list = due();
   // 자주 쓰는 내역: 최근 90일 안에 두 번 넘게 적은 것
   const since = iso(new Date(Date.now() - 90 * 864e5)), often = {};
@@ -91,7 +91,7 @@ export function add(view) {
   view.replaceChildren(el('div', { class: 'cols' },
     el('div', {},
       el('section', { class: 'book' }, el('p', {}, `${+ym.slice(5)}월에 쓴 돈`), el('strong', {}, won(spent)),
-        budget > 0 ? [el('div', { class: `meter${used > budget ? ' over' : ''}` }, el('i', { style: { '--w': `${Math.min(100, used / budget * 100)}%` } })), el('p', {}, `${limit.length < 4 ? limit.map((c) => c.name).join(', ') : `${limit.length}개 항목`} 예산 ${short(budget)}원${used > budget ? `을 ${won(used - budget)} 넘었습니다` : `에서 ${won(budget - used)} 남았습니다`}`)] : before > 0 && el('p', {}, `지난달에는 ${won(before)}을 썼습니다`), pace(ym)),
+        before > 0 && el('p', {}, `지난달에는 ${won(before)}을 썼습니다`)),
       quick.length > 0 && el('div', { class: 'quick', role: 'group', 'aria-label': '자주 쓰는 내역' }, quick.map(({ x }) => button([x[MEMO], el('small', {}, num(x[AMT]))], () => {
         const n = [newId(), today(), 'out', x[CAT], x[WHO], x[MEMO], x[AMT], '', Date.now()];
         put([n]); toast(`${x[MEMO]} ${won(x[AMT])}을 넣었습니다.`, '되돌리기', () => del([n[ID]]));

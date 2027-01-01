@@ -1,18 +1,61 @@
-// 설정: 자료 올리기, 항목, 이월 금액, 주식투자전략 연결, 로그인한 기기
-import { logout } from './app.js';
-import { ask, button, dialog, el, formDialog, moneyInput, newId, num, toast, today, won } from './common.js';
-import { SERVER } from './config.js';
-import { tick, chooseFile } from './importer.js';
-import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cash, cat, everything, later, reload, saveSet, startOver } from './store.js';
+// 설정: 항목, 자료 올리기, 이월 금액, 주식투자전략 연결, 로그인한 기기
+import { logout } from './app.js?v=1';
+import { ask, button, dialog, el, formDialog, moneyInput, newId, toast, today, won } from './common.js?v=1';
+import { SERVER } from './config.js?v=1';
+import { tick, chooseFile } from './importer.js?v=1';
+import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cash, cat, cats, everything, flush, later, reload, saveSet, startOver, waiting } from './store.js?v=1';
 
-function editCat(c) {
-  const list = S.set.cats, i = list.indexOf(c);
-  formDialog(c ? '항목 고치기' : '항목 추가', [{ key: 'name', label: '이름', type: 'text', need: true, half: true }, { key: 'kind', label: '종류', type: 'pick', options: Object.entries(KIND_NAME), need: true, half: true }, { key: 'group', label: '묶음', type: 'text', half: true }, { key: 'budget', label: '한 달 예산', type: 'money', half: true, hint: '비우면 예산을 두지 않습니다' }, { key: 'words', label: '이 말이 들어가면 이 항목으로 (쉼표로 나눔)', type: 'long' }],
-    c ? { ...c, words: c.words.join(', '), budget: c.budget || '' } : { group: '생활' }, async (d) => {
-      const n = { from: [], ...c, ...d, id: c?.id || newId('c'), words: d.words.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) };
-      await saveSet({ cats: c ? list.map((x) => (x === c ? n : x)) : [...list, n] }); toast('저장했습니다.');
-    }, c && [button('위로', async (e) => { const up = list.findLastIndex((x, k) => k < i && x.kind === c.kind); if (up < 0) return; const l = [...list]; [l[up], l[i]] = [l[i], l[up]]; try { await saveSet({ cats: l }); e.target.closest('dialog').close(); } catch (x) { toast(x.message); } }, { class: 'btn' }),
-    button(c.off ? '다시 쓰기' : '숨기기', async (e) => { try { await saveSet({ cats: list.map((x) => (x === c ? { ...x, off: c.off ? 0 : 1 } : x)) }); e.target.closest('dialog').close(); } catch (x) { toast(x.message); } }, { class: 'btn' })]);
+// ---------- 지출, 수입, 저축·투자 항목 ----------
+const tab = { kind: 'out' }, FIRST = { out: '생활', in: '기타', save: '저축' }, flat = (x) => x.replace(/\s/g, '');
+const usedCat = (id) => Object.values(S.sums).some((m) => m[id] !== undefined) || S.set.rules.some((r) => r.cat === id);
+// 마지막 하나는 남겨야 적을 항목이 있습니다
+const lastOne = (c) => !c.off && cats(c.kind).length < 2;
+function editCat(c, kind) {
+  const list = S.set.cats;
+  formDialog(c ? '항목 고치기' : `${KIND_NAME[kind]} 항목 추가`, [{ key: 'name', label: '이름', type: 'text', need: true, half: true }, { key: 'kind', label: '종류', type: 'pick', options: Object.entries(KIND_NAME), need: true, half: true }, { key: 'group', label: '묶음', type: 'text', hint: '지출에서 묶음을 ‘고정’으로 적으면 달마다 나가는 고정 지출로 셉니다' }, { key: 'words', label: '이 말이 들어가면 이 항목으로 (쉼표로 나눔)', type: 'long' }],
+    c ? { ...c, words: c.words.join(', ') } : { kind, group: FIRST[kind] }, async (d) => {
+      if (list.some((x) => x !== c && x.kind === d.kind && flat(x.name) === flat(d.name))) throw new Error(`‘${d.name}’ 항목이 이미 있습니다.${list.some((x) => x.off && x.kind === d.kind && flat(x.name) === flat(d.name)) ? ' 숨긴 항목에서 다시 쓰기를 누르세요.' : ''}`);
+      if (c && d.kind !== c.kind) {
+        if (lastOne(c)) throw new Error(`${KIND_NAME[c.kind]} 항목이 하나뿐이라 종류를 바꿀 수 없습니다.`);
+        if (usedCat(c.id) && !confirm(`‘${c.name}’에 적은 내역이 모두 ${KIND_NAME[c.kind]}에서 ${KIND_NAME[d.kind]}(으)로 바뀌어 합계와 남은 현금이 달라집니다. 바꿀까요?`)) throw new Error('바꾸지 않았습니다.');
+      }
+      const n = { from: [], budget: 0, off: 0, ...c, ...d, id: c?.id || newId('c'), words: d.words.split(/[,\n]/).map((x) => x.trim()).filter(Boolean) };
+      tab.kind = n.kind;
+      await saveSet({ cats: c ? list.map((x) => (x === c ? n : x)) : [...list, n] }); toast(c ? '고쳤습니다. 이미 적은 내역에도 함께 바뀌었습니다.' : '추가했습니다. 적기 화면에서 바로 쓸 수 있습니다.');
+    }, c && button(c.off ? '다시 쓰기' : '숨기기', async (e) => { if (lastOne(c)) { toast('마지막 항목은 숨길 수 없습니다.'); return; } try { await saveSet({ cats: list.map((x) => (x === c ? { ...x, off: c.off ? 0 : 1 } : x)) }); e.target.closest('dialog').close(); } catch (x) { toast(x.message); } }, { class: 'btn' }));
+}
+// 지우기: 적은 내역이 있으면 옮길 항목을 고릅니다. 서버가 내역, 정기 내역까지 한 번에 옮깁니다
+function removeCat(c) {
+  if (S.version < 3) { toast('구글 서버 코드를 새 버전으로 배포한 뒤 쓸 수 있습니다.'); return; }
+  const to = cats(c.kind).filter((x) => x !== c), used = usedCat(c.id), sum = Object.values(S.sums).reduce((n, m) => n + (m[c.id] || 0), 0);
+  if (!to.length) { toast(`${KIND_NAME[c.kind]} 항목이 하나는 있어야 합니다. 새 항목을 먼저 추가해 주세요.`); return; }
+  const pick = used && el('select', { 'aria-label': '옮길 항목' }, el('option', { value: '' }, '고르세요'), to.map((x) => el('option', { value: x.id }, x.name))), error = el('p', { class: 'error', role: 'alert', hidden: true });
+  const ok = button('삭제', async () => {
+    error.hidden = true;
+    try {
+      if (used && !pick.value) throw new Error('내역을 옮길 항목을 골라 주세요.');
+      ok.disabled = true;
+      await flush(); // 아직 보내지 못한 내역이 지운 항목으로 남지 않게 먼저 보냅니다
+      if (waiting()) throw new Error('아직 저장하지 못한 내역이 있습니다. 인터넷 연결을 확인하고 다시 해 주세요.');
+      await saveSet({ cats: S.set.cats.filter((x) => x.id !== c.id).map((x) => (used && x.id === pick.value ? { ...x, words: [...new Set([...x.words, ...c.words, c.name])], from: [...new Set([...x.from, c.name, ...c.from])] } : x)) }, used ? { [c.id]: pick.value } : undefined);
+      d.close(); toast(used ? `‘${c.name}’을(를) 지우고 내역을 ‘${cat(pick.value).name}’(으)로 옮겼습니다.` : `‘${c.name}’을(를) 지웠습니다.`);
+    } catch (x) { error.textContent = x.message; error.hidden = false; ok.disabled = false; }
+  }, { class: 'btn main' });
+  const d = dialog(`‘${c.name}’ 삭제`, el('div', { class: 'fields' }, used ? [el('p', {}, sum ? `이 항목에는 모두 ${won(sum)}이 적혀 있습니다. 내역은 지우지 않고 고른 항목으로 옮깁니다. 합계와 남은 현금은 그대로입니다.` : '이 항목을 쓰는 내역이나 정기 내역이 있습니다. 고른 항목으로 옮깁니다.'), el('label', { class: 'field' }, el('span', {}, '옮길 항목'), pick)] : el('p', {}, '이 항목으로 적은 내역이 없습니다. 지울까요?'), el('p', { class: 'dim' }, '지난 내역은 두고 적기 화면에서만 빼려면 고치기의 ‘숨기기’를 쓰세요.'), error, el('div', { class: 'actions' }, button('취소', () => d.close(), { class: 'btn' }), ok)));
+}
+async function moveCat(c, by) {
+  const l = [...S.set.cats], same = l.filter((x) => x.kind === c.kind), to = same[same.indexOf(c) + by];
+  if (!to) return;
+  const i = l.indexOf(c), j = l.indexOf(to); [l[i], l[j]] = [l[j], l[i]];
+  try { await saveSet({ cats: l }); } catch (x) { toast(x.message); }
+}
+function catCard() {
+  const k = tab.kind, l = S.set.cats.filter((c) => c.kind === k), box = el('section', { class: 'card cats' }, el('h2', {}, '항목'),
+    el('div', { class: 'head' }, el('div', { class: 'seg', role: 'group', 'aria-label': '항목 종류' }, Object.entries(KIND_NAME).map(([x, n]) => button(`${n} 항목`, () => { tab.kind = x; box.replaceWith(catCard()); }, { 'aria-pressed': String(x === k) }))), button('항목 추가', () => editCat(null, k), { class: 'btn small add' })),
+    el('ul', { class: 'items' }, l.map((c, i) => el('li', {}, el('span', { class: `what${c.off ? ' off' : ''}` }, el('b', {}, c.name, c.off ? ' (숨김)' : ''), el('small', {}, `${c.group}${c.words.length ? ` · ${c.words.slice(0, 4).join(', ')}` : ''}`)),
+      el('span', { class: 'tools-in' }, button('↑', () => moveCat(c, -1), { class: 'btn small', 'aria-label': `${c.name} 위로`, disabled: i === 0 }), button('↓', () => moveCat(c, 1), { class: 'btn small', 'aria-label': `${c.name} 아래로`, disabled: i === l.length - 1 }), button('고치기', () => editCat(c), { class: 'btn small', 'aria-label': `${c.name} 고치기` }), button('삭제', () => removeCat(c), { class: 'btn small', 'aria-label': `${c.name} 삭제` })))))
+  );
+  return box;
 }
 async function showDevices() {
   const ul = el('ul', { class: 'rows plain' }, el('li', { class: 'row' }, '불러오는 중')), d = dialog('로그인한 기기', el('p', { class: 'dim' }, '계속 로그인을 고른 기기입니다. 잃어버린 기기는 끊으세요. 길어도 한 시간 안에 로그인이 풀립니다.'), ul);
@@ -70,7 +113,7 @@ function fresh() {
       d.close(); location.hash = 'add'; toast('새로 시작할 준비가 끝났습니다.');
     } catch (e) { toast(`끝내지 못했습니다. 다시 눌러 주세요. ${e.message}`); go.disabled = save.disabled = false; go.textContent = '2. 지우고 새로 시작'; }
   }, { class: 'btn main', disabled: true });
-  const d = dialog('새로 시작하기', el('div', { class: 'fields' }, el('label', { class: 'field half' }, el('span', {}, '시작하는 달'), start), el('label', { class: 'field half' }, el('span', {}, '이월 금액(시작할 때 현금)'), money), el('p', { class: 'dim' }, '내역을 모두 지웁니다. 항목과 찾을 말, 예산, 가족 이름은 남습니다. 아래에서 고른 것도 남깁니다.'), Object.values(keep).map((x) => x[1]), info, el('div', { class: 'actions' }, save, go)));
+  const d = dialog('새로 시작하기', el('div', { class: 'fields' }, el('label', { class: 'field half' }, el('span', {}, '시작하는 달'), start), el('label', { class: 'field half' }, el('span', {}, '이월 금액(시작할 때 현금)'), money), el('p', { class: 'dim' }, '내역을 모두 지웁니다. 항목과 찾을 말, 가족 이름은 남습니다. 아래에서 고른 것도 남깁니다.'), Object.values(keep).map((x) => x[1]), info, el('div', { class: 'actions' }, save, go)));
 }
 // 엑셀에서 바로 열리는 CSV로 모든 해의 내역을 내려받습니다
 async function download(e) {
@@ -83,7 +126,7 @@ async function download(e) {
 }
 export function more(view) {
   const s = S.set, item = (title, note, label, fn) => el('li', {}, el('span', { class: 'what' }, el('b', {}, title), el('small', {}, note)), button(label, fn, { class: 'btn small' })), install = window.appInstall?.('btn small');
-  view.replaceChildren(el('div', { class: 'narrow' }, el('h1', {}, '설정'),
+  view.replaceChildren(el('div', { class: 'narrow' }, el('h1', {}, '설정'), catCard(),
     el('section', { class: 'card' }, el('ul', { class: 'items' },
       item('자료 올리기', '예전 가계부 시트(xlsx), 카드·은행 내역(xlsx, csv), 백업 파일(json)', '파일 고르기', chooseFile),
       item('자료 내려받기', '모든 해의 내역을 엑셀에서 열 수 있는 파일로 저장합니다', '내려받기', download),
@@ -96,7 +139,5 @@ export function more(view) {
       install && el('li', {}, el('span', { class: 'what' }, el('b', {}, '앱 설치'), el('small', {}, '홈 화면의 아이콘으로 바로 엽니다')), install),
       item('로그인한 기기', '잃어버린 휴대폰의 로그인을 끊을 수 있습니다', '보기', showDevices),
       item('로그아웃', '이 기기에 저장한 내역도 함께 지웁니다', '로그아웃', logout))),
-    Object.entries(KIND_NAME).map(([k, n]) => el('section', { class: 'card' }, el('div', { class: 'head' }, el('h2', {}, `${n} 항목`), k === 'out' && button('항목 추가', () => editCat(), { class: 'btn small' })),
-      el('ul', { class: 'rows' }, s.cats.filter((c) => c.kind === k).map((c) => el('li', {}, button([el('span', { class: `what${c.off ? ' off' : ''}` }, el('b', {}, c.name, c.off ? ' (숨김)' : ''), el('small', {}, c.words.slice(0, 6).join(', ') || '찾을 말이 없습니다')), c.budget > 0 && el('span', { class: 'sum' }, num(c.budget), el('small', {}, '한 달 예산'))], () => editCat(c), { class: 'row' })))))),
     el('p', { class: 'links' }, el('a', { href: '../seven-eleven/' }, '세븐일레븐 플랜'), el('a', { href: '../stock/' }, '주식투자전략'))));
 }

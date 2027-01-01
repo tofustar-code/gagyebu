@@ -1,6 +1,6 @@
 // 자료 올리기: 예전 가계부 시트와 카드·은행 내역을 기기 안에서 읽고, 확인한 뒤 저장합니다
-import { button, dialog, el, num, toast, today, won } from './common.js';
-import { AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, cat, cats, del, guess, needYear, oldAcct, put, saveSet } from './store.js';
+import { button, dialog, el, num, toast, today, won } from './common.js?v=1';
+import { AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, cat, cats, del, guess, needYear, oldAcct, put, saveSet } from './store.js?v=1';
 
 // ---------- 파일 읽기 ----------
 // 결과: [{ name, cell: (열, 줄) => { v, f }, rows: 줄 수, cols: 열 수 }]
