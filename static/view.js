@@ -1,7 +1,7 @@
 // 한눈에: 연도별과 월별 총괄. 이월 + 수입 - 지출 - 저축·투자 = 남은 돈
-import { button, el, num, shift, short, toast, today, won } from './common.js?v=2';
-import { closingCard } from './month.js?v=2';
-import { KIND_NAME, S, cash, flow, monthsOf, startYear, total, yearList } from './store.js?v=2';
+import { button, el, num, shift, short, toast, today, won } from './common.js?v=3';
+import { closingCard } from './month.js?v=3';
+import { KIND_NAME, S, cash, flow, monthsOf, startYear, total, yearList } from './store.js?v=3';
 
 const KINDS = ['in', 'out', 'save'], ui = { tab: 'year', year: 0, ym: '' };
 export function start() { ui.tab = 'year'; ui.year = startYear(); ui.ym = ''; }

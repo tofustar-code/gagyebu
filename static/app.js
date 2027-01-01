@@ -1,13 +1,13 @@
 // 로그인과 화면 이동
-import { add } from './add.js?v=2';
-import { asset } from './asset.js?v=2';
-import { $, ask, el, local, session, toast } from './common.js?v=2';
-import { list } from './list.js?v=2';
-import { more } from './more.js?v=2';
-import { dues, estate } from './estate.js?v=2';
-import { S, cached, flush, forget, getState, keepCopy, onchange, take, waiting } from './store.js?v=2';
-import { heal, trip } from './trip.js?v=2';
-import { overview, start } from './view.js?v=2';
+import { add } from './add.js?v=3';
+import { asset } from './asset.js?v=3';
+import { $, ask, el, local, session, toast } from './common.js?v=3';
+import { list } from './list.js?v=3';
+import { more } from './more.js?v=3';
+import { dues, estate } from './estate.js?v=3';
+import { S, cached, flush, forget, getState, keepCopy, onchange, take, waiting } from './store.js?v=3';
+import { heal, trip } from './trip.js?v=3';
+import { overview, start } from './view.js?v=3';
 
 const ICON = { trip: 'M10 20l2-6-8-3 1-2 9 2 4-5a1.8 1.8 0 0 1 3 2l-4 5 1 8-2 1-3-7-3 5z', estate: 'M4 11l8-7 8 7M6 10v10h12V10M10 20v-6h4v6', add: 'M12 5v14M5 12h14', list: 'M4 6h16M4 12h16M4 18h10', view: 'M5 20V10M12 20V4M19 20v-7', young: 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2 20c0-3.5 2.5-6 6-6s6 2.5 6 6M16 11a3 3 0 1 0 0-6M17 14c3 .4 5 2.7 5 6', asset: 'M3 8h18v12H3zM3 8l3-4h12l3 4M15 14h3', more: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1' };
 const PAGES = { add: ['적기', add], view: ['한눈에', overview], list: ['내역', list], asset: ['자산·연금', asset], trip: ['여행', trip], estate: ['부동산', estate], more: ['설정', more] };

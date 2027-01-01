@@ -1,10 +1,10 @@
 // 설정: 항목, 자료 올리기, 이월 금액, 주식투자전략 연결, 로그인한 기기
-import { logout } from './app.js?v=2';
-import { ask, button, dialog, el, formDialog, moneyInput, newId, toast, today, won } from './common.js?v=2';
-import { SERVER } from './config.js?v=2';
-import { tick, chooseFile } from './importer.js?v=2';
-import { showBox } from './trip.js?v=2';
-import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cash, cat, cats, change, everything, flush, later, reload, saveSet, startOver, waiting } from './store.js?v=2';
+import { logout } from './app.js?v=3';
+import { ask, button, dialog, el, formDialog, moneyInput, newId, toast, today, won } from './common.js?v=3';
+import { SERVER } from './config.js?v=3';
+import { tick, chooseFile } from './importer.js?v=3';
+import { showBox } from './trip.js?v=3';
+import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cash, cat, cats, change, everything, flush, later, reload, saveSet, startOver, waiting } from './store.js?v=3';
 
 // ---------- 지출, 수입, 저축·투자 항목 ----------
 const tab = { kind: 'out' }, FIRST = { out: '생활', in: '기타', save: '저축' }, flat = (x) => x.replace(/\s/g, '');
@@ -70,15 +70,31 @@ function link() {
   formDialog('주식투자전략 연결', [{ key: 'code', label: '연결 코드', type: 'long', need: true, hint: '주식투자전략의 투자전략 화면 아래 ‘가계부 연결 코드 복사’를 눌러 붙여 넣으세요' }], {}, async (d) => { await ask('link', { code: d.code }); await reload(); toast('연결했습니다.'); });
 }
 // 모임에 보여 주기: 고른 것만 모임 서버로 보냅니다
-const SHOW = [['sum', '한 해의 수입, 지출, 저축 합계', '고르지 않은 항목의 금액도 합계에는 들어갑니다'], ['months', '달마다 수입, 지출, 저축', '고르지 않은 항목의 금액도 합계에는 들어갑니다'], ['cash', '남은 현금', ''], ['total', '우리 집 자산 합계', ''], ['debts', '빌린 돈, 빌려준 돈, 맡겨둔 돈', '이름과 남은 금액이 보입니다'], ['list', '아래에서 고른 항목의 내역', '날짜, 내용, 금액이 한 건씩 보입니다. 고르지 않으면 항목마다 합계만 보입니다']];
+const SHOW = [['sum', '한 해의 수입, 지출, 저축 합계', '고르지 않은 항목의 금액도 합계에는 들어갑니다'], ['months', '달마다 수입, 지출, 저축', '고르지 않은 항목의 금액도 합계에는 들어갑니다'], ['cash', '남은 현금', ''], ['total', '우리 집 자산 합계', ''], ['list', '아래에서 고른 항목의 내역', '날짜, 내용, 금액이 한 건씩 보입니다. 고르지 않으면 항목마다 합계만 보입니다']];
+const OWE = [['borrow', '빌린 돈'], ['lend', '빌려준 돈'], ['keep', '맡겨둔 돈']];
+const owes = (share, k) => share.show.includes(k) || share.show.includes('debts'); // 예전에는 셋을 하나로 골랐습니다
+// 고른 가짓수. 셋을 하나로 고른 예전 것은 세 가지로 셉니다
+const shareCount = (x) => x.show.filter((k) => k !== 'debts' && !OWE.some(([o]) => o === k)).length + OWE.filter(([k]) => owes(x, k)).length + x.cats.length + x.who.length;
 function shareForm() {
   if (S.version < 2) { toast('구글 서버 코드를 새 버전으로 배포한 뒤 쓸 수 있습니다.'); return; }
   const s = S.set, old = s.share, whos = [...new Set(s.accts.map((a) => a.who))].filter(Boolean), error = el('p', { class: 'error', role: 'alert', hidden: true });
   const show = SHOW.map(([k, n, note]) => [k, tick(n, note, old.show.includes(k))]), who = whos.map((w) => [w, tick(`${w}의 저축·예금·주식 표`, '', old.who.includes(w))]), cats = s.cats.filter((c) => !c.off || old.cats.includes(c.id)).map((c) => [c, tick(c.name, '', old.cats.includes(c.id))]);
   const on = (l) => l.filter((x) => x[1][0].checked).map((x) => x[0]);
+  // 빌린 돈, 빌려준 돈, 맡겨둔 돈: 종류마다 고르고, 그 안에서 한 건씩 뺄 수 있습니다
+  const owe = OWE.map(([k, n]) => {
+    const all = tick(n, '', owes(old, k)), each = s.debts.filter((x) => x.kind === k).map((x) => [x, tick(x.name, '', !(old.hide || []).includes(x.id))]), box = el('div', { class: 'ticks', role: 'group', 'aria-label': `${n}에서 보일 것` }, each.map((x) => x[1][1]));
+    const fit = () => { box.hidden = !all[0].checked || !each.length; };
+    all[0].addEventListener('change', () => { if (all[0].checked && each.every((x) => !x[1][0].checked)) each.forEach((x) => { x[1][0].checked = true; }); fit(); });
+    fit();
+    return { k, on: () => all[0].checked && (!each.length || each.some((x) => x[1][0].checked)), hide: () => each.filter((x) => !x[1][0].checked).map((x) => x[0].id), node: el('div', { class: 'owe' }, all[1], box) };
+  });
   const group = (k, n) => { const l = cats.filter(([c]) => c.kind === k); return el('fieldset', {}, el('legend', {}, `${n} 항목`), button('모두 고르기 / 풀기', () => { const all = l.every((x) => x[1][0].checked); l.forEach((x) => { x[1][0].checked = !all; }); }, { class: 'text' }), el('div', { class: 'ticks' }, l.map((x) => x[1][1]))); };
   const ok = button('저장', async () => {
-    const v = { show: on(show), who: on(who), cats: on(cats).map((c) => c.id) };
+    const owed = owe.filter((x) => x.on()).map((x) => x.k), hide = owe.flatMap((x) => x.hide()), v = { show: [...on(show), ...owed], who: on(who), cats: on(cats).map((c) => c.id), hide };
+    if (S.version < 6) { // 예전 서버는 셋을 한꺼번에만 보여 줄 수 있습니다
+      if (owed.length && (owed.length < 3 || hide.length)) { error.textContent = '빌린 돈, 빌려준 돈, 맡겨둔 돈을 나누어 보이려면 가계부의 구글 서버 코드를 새 버전으로 배포해 주세요.'; error.hidden = false; return; }
+      v.show = [...on(show), ...(owed.length ? ['debts'] : [])];
+    }
     error.hidden = true;
     if (v.show.includes('list') && !v.cats.length) { error.textContent = '내역을 보이려면 항목을 하나 넘게 골라 주세요.'; error.hidden = false; return; }
     ok.disabled = true;
@@ -86,7 +102,7 @@ function shareForm() {
   }, { class: 'btn main' });
   const code = async (renew) => { try { const { key } = await ask('shareCode', { renew }); await navigator.clipboard.writeText(`${SERVER}|${key}`); toast('연결 코드를 복사했습니다. 모임 관리의 영앤부 > 가계부에 붙여 넣으세요.'); } catch (x) { toast(x.status ? x.message : `복사하지 못했습니다. ${x.message}`); } };
   const d = dialog('모임에 보여 주기', el('div', { class: 'share' }, el('p', { class: 'dim' }, '고른 것만 영앤부 회원에게 보입니다. 고르지 않은 것은 모임 서버로 보내지 않습니다. 회원은 고칠 수 없습니다.'),
-    el('fieldset', {}, el('legend', {}, '합계와 자산'), show.map((x) => x[1][1]), who.map((x) => x[1][1])), Object.entries(KIND_NAME).map(([k, n]) => group(k, n)), error, el('div', { class: 'actions' }, ok),
+    el('fieldset', {}, el('legend', {}, '합계와 자산'), show.map((x) => x[1][1]), who.map((x) => x[1][1])), el('fieldset', {}, el('legend', {}, '빌린 돈, 빌려준 돈, 맡겨둔 돈'), el('p', { class: 'dim' }, '고른 것의 이름과 남은 금액이 보입니다. 고른 종류에 나중에 더한 것도 보입니다.'), owe.map((x) => x.node)), Object.entries(KIND_NAME).map(([k, n]) => group(k, n)), error, el('div', { class: 'actions' }, ok),
     el('div', { class: 'code' }, el('p', { class: 'dim' }, '처음 한 번은 연결 코드를 복사해 모임 관리 화면의 영앤부 > 가계부에 붙여 넣습니다. 코드는 다른 사람에게 보내지 마세요.'), button('연결 코드 복사', () => code(false), { class: 'btn small' }), button('코드 새로 만들기', () => { if (confirm('예전 코드로 연결한 모임은 끊깁니다. 새로 만들까요?')) code(true); }, { class: 'btn small' }))));
   d.classList.add('big');
 }
@@ -138,7 +154,7 @@ export function more(view) {
       item('이월 금액', s.open.day ? `${s.open.day.slice(0, 7).replace('-', '년 ')}월부터 ${won(s.open.amount)}으로 시작` : `${won(s.open.amount)}으로 시작`, '고치기', () => formDialog('이월 금액', [{ key: 'amount', label: '처음에 있던 현금', type: 'money' }, { key: 'day', label: '언제부터', type: 'month', hint: '이 달부터의 내역으로 남은 현금을 셉니다. 비우면 모두 셉니다' }], { amount: s.open.amount, day: s.open.day.slice(0, 7) }, async (d) => { if (d.day && !/^\d{4}-\d{2}$/.test(d.day)) throw new Error('달은 2026-01처럼 적어 주세요.'); await saveSet({ open: { amount: d.amount, day: d.day ? `${d.day}-01` : '' } }); toast('저장했습니다.'); })),
       item('가족 이름', s.people.join(', '), '고치기', () => formDialog('가족 이름', [{ key: 'people', label: '쉼표로 나눠 적으세요', type: 'text', need: true, hint: '이미 적은 내역의 이름은 바뀌지 않습니다' }], { people: s.people.join(', ') }, async (d) => { await saveSet({ people: d.people.split(',').map((x) => x.trim()) }); toast('저장했습니다.'); })),
       item('주식투자전략 연결', S.linked ? '연결되어 있습니다' : '보유 주식의 원금과 수익을 자산 표에 불러옵니다', S.linked ? '끊기' : '연결', link),
-      item('모임에 보여 주기', s.share && (s.share.show.length || s.share.cats.length || s.share.who.length) ? `${s.share.show.length + s.share.cats.length + s.share.who.length}가지를 골랐습니다. 고른 것만 영앤부 회원에게 보입니다` : '영앤부의 가계부 탭에 보일 것을 고릅니다. 지금은 아무것도 보이지 않습니다', '고르기', shareForm),
+      item('모임에 보여 주기', s.share && shareCount(s.share) ? `${shareCount(s.share)}가지를 골랐습니다. 고른 것만 영앤부 회원에게 보입니다` : '영앤부의 가계부 탭에 보일 것을 고릅니다. 지금은 아무것도 보이지 않습니다', '고르기', shareForm),
       install && el('li', {}, el('span', { class: 'what' }, el('b', {}, '앱 설치'), el('small', {}, '홈 화면의 아이콘으로 바로 엽니다')), install),
       item('로그인한 기기', '잃어버린 휴대폰의 로그인을 끊을 수 있습니다', '보기', showDevices),
       item('로그아웃', '이 기기에 저장한 내역도 함께 지웁니다', '로그아웃', logout))),

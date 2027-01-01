@@ -1,5 +1,5 @@
 // 화면이 함께 쓰는 기능
-import { SERVER } from './config.js?v=2';
+import { SERVER } from './config.js?v=3';
 AbortSignal.timeout ??= (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 export const $ = (sel, root = document) => root.querySelector(sel);
 if (window.top !== window) { document.documentElement.replaceChildren(); throw new Error('허용되지 않는 화면입니다.'); }

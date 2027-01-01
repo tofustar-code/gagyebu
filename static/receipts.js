@@ -1,6 +1,6 @@
 // 영수증 사진: 기기에서 줄여 내 구글 드라이브의 비공개 폴더에 둡니다. 사진은 기기에 남기지 않습니다
-import { ask, button, dialog, el, newId, toast } from './common.js?v=2';
-import { S, flush, setReceipts, waiting } from './store.js?v=2';
+import { ask, button, dialog, el, newId, toast } from './common.js?v=3';
+import { S, flush, setReceipts, waiting } from './store.js?v=3';
 const seen = new Map(); // 이 창에서 이미 받은 사진
 export const receiptsOf = (line) => S.receipts.filter((r) => r[1] === line).map((r) => r[0]);
 const MAX = 860000;

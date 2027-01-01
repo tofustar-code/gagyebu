@@ -1,6 +1,6 @@
 // 한 달 살피기: 곧 챙길 것, 달력, 결산
-import { button, dayName, el, num, shift, short, toast, today, won } from './common.js?v=2';
-import { AMT, CAT, DAY, KIND, MEMO, S, cat, later, leftOf, needYear, ruleAmount, ruleDay, ruleId, total } from './store.js?v=2';
+import { button, dayName, el, num, shift, short, toast, today, won } from './common.js?v=3';
+import { AMT, CAT, DAY, KIND, MEMO, S, cat, later, leftOf, needYear, ruleAmount, ruleDay, ruleId, total } from './store.js?v=3';
 
 const FIXED = '고정'; // 휴대폰, 관리비, 보험처럼 달마다 나가는 항목의 묶음 이름
 const daysIn = (ym) => new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate();

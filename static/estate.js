@@ -1,8 +1,8 @@
 // 부동산: 매매, 세금, 이사 같은 일마다 지출을 표로 적고, 끝나면 가계부의 부동산 지출로 넣습니다
-import { button, dayName, dialog, el, formDialog, moneyInput, newId, num, toast, today, won } from './common.js?v=2';
-import { openReceipts, picker, receiptBox, receiptsOf, upload } from './receipts.js?v=2';
-import { S, amountOf, bookCat, books, cash, cat, change, linesOf, sumOf } from './store.js?v=2';
-import { clean, ready } from './trip.js?v=2';
+import { button, dayName, dialog, el, formDialog, moneyInput, newId, num, toast, today, won } from './common.js?v=3';
+import { openReceipts, picker, receiptBox, receiptsOf, upload } from './receipts.js?v=3';
+import { S, amountOf, bookCat, books, cash, cat, change, linesOf, sumOf } from './store.js?v=3';
+import { clean, ready } from './trip.js?v=3';
 
 // [이름, 자주 쓰는 지출내역]
 const SORTS = { deal: ['매매', '계약금,중도금,잔금,중개 수수료,취득세,등기 비용,인지세,옵션,대출 상환,대출 이자'], tax: ['세금', '취득세,재산세 1기,재산세 2기,종합부동산세,양도소득세,지방소득세,세무사 수수료'], move: ['이사', '이사 비용,입주 청소,관리비 정산,가전,가구,커튼,인터넷 이전,폐기물 처리'], fix: ['수리', '도배,장판,욕실,주방,보일러,에어컨,전기,방수'], etc: ['기타', '관리비,보험,임대료,보증금'] };

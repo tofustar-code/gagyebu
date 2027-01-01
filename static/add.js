@@ -1,9 +1,9 @@
 // 적기: 금액과 내용을 넣으면 항목을 스스로 찾습니다
-import { button, dayName, el, iso, moneyInput, newId, num, shift, toast, today, won } from './common.js?v=2';
-import { soonCard } from './month.js?v=2';
-import { dueCard } from './estate.js?v=2';
-import { tripBox } from './trip.js?v=2';
-import { ACCT, AMT, AT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, bookOf, cat, cats, del, due, guess, matchAcct, parseLine, put, saveSet, total } from './store.js?v=2';
+import { button, dayName, el, iso, moneyInput, newId, num, shift, toast, today, won } from './common.js?v=3';
+import { soonCard } from './month.js?v=3';
+import { dueCard } from './estate.js?v=3';
+import { tripBox } from './trip.js?v=3';
+import { ACCT, AMT, AT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, bookOf, cat, cats, del, due, guess, matchAcct, parseLine, put, saveSet, total } from './store.js?v=3';
 
 const last = { kind: 'out', who: '' };
 // 적기 화면과 고치기 창이 함께 쓰는 양식. t: 고칠 내역

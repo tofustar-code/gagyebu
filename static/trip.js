@@ -1,9 +1,9 @@
 // 여행: 여행마다 경비를 적습니다. 외화는 쓴 날의 환율로 원화를 세고, 합계는 가계부의 여행비로 들어갑니다
-import { button, dayName, el, formDialog, newId, num, toast, today, won } from './common.js?v=2';
-import { near, rateOn } from './fx.js?v=2';
-import { ALL, curName, findPlaces } from './places.js?v=2';
-import { openReceipts, receiptBox, receiptsOf } from './receipts.js?v=2';
-import { S, amountOf, bookCat, books, cat, change, linesOf, saveSet, sumOf } from './store.js?v=2';
+import { button, dayName, el, formDialog, newId, num, toast, today, won } from './common.js?v=3';
+import { near, rateOn } from './fx.js?v=3';
+import { ALL, curName, findPlaces } from './places.js?v=3';
+import { openReceipts, receiptBox, receiptsOf } from './receipts.js?v=3';
+import { S, amountOf, bookCat, books, cat, change, linesOf, saveSet, sumOf } from './store.js?v=3';
 
 const SORTS = { 교통: '항공,비행기,기차,ktx,srt,버스,지하철,택시,렌트,주유,톨비,통행료,주차,페리,우버,그랩,교통', 숙박: '숙박,호텔,펜션,리조트,에어비앤비,민박,료칸,호스텔', 식비: '식당,점심,저녁,아침,카페,커피,간식,맥주,마트,편의점,빵,술,식사,밥,조식', 관광: '입장,투어,박물관,미술관,공연,체험,관광,티켓,마사지,가이드,케이블카', 쇼핑: '선물,기념품,면세,쇼핑,옷', 기타: '유심,esim,보험,환전,비자,로밍,팁' };
 const gap = (a, b) => Math.round((new Date(`${b}T00:00`) - new Date(`${a}T00:00`)) / 864e5);

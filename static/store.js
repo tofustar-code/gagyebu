@@ -1,5 +1,5 @@
 // 자료: 서버에서 받은 것과 아직 보내지 못한 것을 합쳐 들고 있습니다.
-import { ask, local, session, toast, today } from './common.js?v=2';
+import { ask, local, session, toast, today } from './common.js?v=3';
 export const S = { set: null, sums: {}, saved: {}, tx: new Map(), years: new Set(), stock: null, linked: false, version: 0, books: new Map(), lines: new Map(), receipts: [] }; // receipts: [사진 번호, 지출 번호], books: 여행과 부동산 묶음, lines: 묶음에 적은 지출
 export const [ID, DAY, KIND, CAT, WHO, MEMO, AMT, ACCT, AT] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 export const KIND_NAME = { out: '지출', in: '수입', save: '저축·투자' };

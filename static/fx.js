@@ -1,5 +1,5 @@
 // 지출한 날의 환율로 원화를 셉니다. 공개된 환율 자료(하루에 하나)를 받으며, 보내는 것은 날짜뿐입니다.
-import { iso, local, today } from './common.js?v=2';
+import { iso, local, today } from './common.js?v=3';
 const KEY = 'gagyebu-fx', FIRST = '2024-03-06', KEEP = 60; // 이 날보다 앞선 환율은 자료에 없습니다
 let box = {}; try { box = JSON.parse(local.get(KEY)) || {}; } catch { /* 처음 */ }
 const asked = new Map(), want = new Set(['USD']);
