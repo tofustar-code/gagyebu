@@ -1,6 +1,6 @@
 // 자료 올리기: 예전 가계부 시트와 카드·은행 내역을 기기 안에서 읽고, 확인한 뒤 저장합니다
-import { button, dialog, el, num, toast, today, won } from './common.js?v=1';
-import { AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, cat, cats, del, guess, needYear, oldAcct, put, saveSet } from './store.js?v=1';
+import { button, dialog, el, num, toast, today, won } from './common.js?v=2';
+import { AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, cat, cats, change, del, guess, needYear, oldAcct, put, saveSet } from './store.js?v=2';
 
 // ---------- 파일 읽기 ----------
 // 결과: [{ name, cell: (열, 줄) => { v, f }, rows: 줄 수, cols: 열 수 }]
@@ -249,7 +249,9 @@ export async function showBackup(text) {
       if (add.length) v.cats = [...S.set.cats, ...add];
       if (Object.keys(v).length) await saveSet(v);
       // 지금 없는 계좌에 이어진 내역은 계좌 없이 넣고, 지난 자료만 볼 때는 지금 계좌의 원금을 바꾸지 않습니다
-      put(b.tx.map((t) => t.map((x, i) => (i === 7 && !(c.checked && S.set.accts.some((a) => a.id === x)) ? '' : x))));
+      put(b.tx.filter((t) => !String(t[0]).startsWith('b-')).map((t) => t.map((x, i) => (i === 7 && !(c.checked && S.set.accts.some((a) => a.id === x)) ? '' : x))));
+      // 여행과 부동산은 묶음을 되돌리면 가계부 내역이 저절로 다시 들어갑니다
+      if (b.books?.length && S.version >= 5) change([...b.books.map((m) => ({ m })), ...(b.lines || []).map((i) => ({ i }))]);
       if (c.checked && old) await settle(new Set(S.set.accts.map((a) => a.id)));
       d.close(); location.hash = 'view'; toast('백업한 자료를 넣었습니다. 저장이 끝날 때까지 창을 닫지 마세요.');
     } catch (e) { toast(e.message); ok.disabled = false; }

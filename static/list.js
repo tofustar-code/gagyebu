@@ -1,8 +1,8 @@
 // 내역: 한 달씩 날짜별로 보고, 찾고, 고칩니다
-import { editTx, row } from './add.js?v=1';
-import { button, dayName, el, local, shift, today, won } from './common.js?v=1';
-import { calendar, quiet } from './month.js?v=1';
-import { AMT, AT, CAT, DAY, KIND, KIND_NAME, MEMO, S, WHO, cat, needYear } from './store.js?v=1';
+import { editTx, row } from './add.js?v=2';
+import { button, dayName, el, local, shift, today, won } from './common.js?v=2';
+import { calendar, quiet } from './month.js?v=2';
+import { AMT, AT, CAT, DAY, KIND, KIND_NAME, MEMO, S, WHO, cat, needYear } from './store.js?v=2';
 
 const ui = { ym: '', cat: '', q: '', all: false, day: '', cal: local.get('gagyebu-cal') !== '0' }; // day: 달력에서 고른 날
 // 주소: #list/2026-12/food

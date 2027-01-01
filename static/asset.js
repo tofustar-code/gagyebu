@@ -1,6 +1,6 @@
 // 자산과 연금: 계좌, 빌린 돈과 빌려준 돈, 정기 내역과 앞으로 받을 연금, 주식 연결
-import { button, dialog, el, formDialog, local, moneyInput, newId, num, shift, short, toast, today, won } from './common.js?v=1';
-import { S, cat, cats, later, leftOf, loose, ruleAmount, saveSet, total, worth } from './store.js?v=1';
+import { button, dialog, el, formDialog, local, moneyInput, newId, num, shift, short, toast, today, won } from './common.js?v=2';
+import { S, cat, cats, later, leftOf, loose, ruleAmount, saveSet, total, worth } from './store.js?v=2';
 
 const TYPES = ['예금', '적금', '청약', '주식', 'ISA', '연금저축', 'IRP', '퇴직연금', '부동산', '기타'];
 const DEBT = { borrow: '빌린 돈', lend: '빌려준 돈', keep: '맡겨둔 돈' };

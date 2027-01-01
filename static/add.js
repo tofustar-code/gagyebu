@@ -1,7 +1,9 @@
 // 적기: 금액과 내용을 넣으면 항목을 스스로 찾습니다
-import { button, dayName, el, iso, moneyInput, newId, num, shift, toast, today, won } from './common.js?v=1';
-import { soonCard } from './month.js?v=1';
-import { ACCT, AMT, AT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cat, cats, del, due, guess, matchAcct, parseLine, put, saveSet, total } from './store.js?v=1';
+import { button, dayName, el, iso, moneyInput, newId, num, shift, toast, today, won } from './common.js?v=2';
+import { soonCard } from './month.js?v=2';
+import { dueCard } from './estate.js?v=2';
+import { tripBox } from './trip.js?v=2';
+import { ACCT, AMT, AT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, bookOf, cat, cats, del, due, guess, matchAcct, parseLine, put, saveSet, total } from './store.js?v=2';
 
 const last = { kind: 'out', who: '' };
 // 적기 화면과 고치기 창이 함께 쓰는 양식. t: 고칠 내역
@@ -74,6 +76,8 @@ export function row(t, open) {
   return el('li', {}, button([el('span', { class: 'what' }, el('b', {}, t[MEMO] || cat(t[CAT]).name), el('small', {}, [cat(t[CAT]).name, t[WHO]].filter(Boolean).join(' · '))), el('span', { class: `sum ${t[KIND]}` }, `${t[KIND] === 'in' ? '+' : ''}${num(t[AMT])}`)], () => open(t), { class: 'row' }));
 }
 export function editTx(t) {
+  const b = bookOf(t[ID]); // 여행과 부동산에서 넣은 내역은 그 화면에서 고칩니다
+  if (b) { location.hash = `${b.type}/${b.id}`; return; }
   const d = el('dialog', { class: 'dialog', 'aria-label': '내역 고치기' }), shut = () => d.close();
   d.append(el('div', { class: 'head' }, el('h2', {}, '내역 고치기'), button('닫기', shut, { class: 'text' })), txForm(t, shut));
   d.addEventListener('close', () => d.remove());
@@ -85,11 +89,12 @@ export function add(view) {
   const recent = [...S.tx.values()].filter((x) => !x[ID].startsWith('x')).sort((a, b) => b[AT] - a[AT]).slice(0, 6), list = due();
   // 자주 쓰는 내역: 최근 90일 안에 두 번 넘게 적은 것
   const since = iso(new Date(Date.now() - 90 * 864e5)), often = {};
-  for (const x of S.tx.values()) if (x[KIND] === 'out' && x[AMT] > 0 && x[DAY] >= since && x[MEMO] && !x[ID].startsWith('r-')) { const k = `${x[MEMO]}|${x[CAT]}`; (often[k] ||= { n: 0, x }).n++; if (x[AT] >= often[k].x[AT]) often[k].x = x; }
+  for (const x of S.tx.values()) if (x[KIND] === 'out' && x[AMT] > 0 && x[DAY] >= since && x[MEMO] && !/^[rb]-/.test(x[ID])) { const k = `${x[MEMO]}|${x[CAT]}`; (often[k] ||= { n: 0, x }).n++; if (x[AT] >= often[k].x[AT]) often[k].x = x; }
   const quick = Object.values(often).filter((o) => o.n > 1).sort((a, b) => b.n - a.n).slice(0, 8);
   const form = txForm();
   view.replaceChildren(el('div', { class: 'cols' },
     el('div', {},
+      tripBox(),
       el('section', { class: 'book' }, el('p', {}, `${+ym.slice(5)}월에 쓴 돈`), el('strong', {}, won(spent)),
         before > 0 && el('p', {}, `지난달에는 ${won(before)}을 썼습니다`)),
       quick.length > 0 && el('div', { class: 'quick', role: 'group', 'aria-label': '자주 쓰는 내역' }, quick.map(({ x }) => button([x[MEMO], el('small', {}, num(x[AMT]))], () => {
@@ -102,6 +107,6 @@ export function add(view) {
       list.length > 0 && el('section', { class: 'card due' }, el('div', { class: 'head' }, el('h2', {}, '정기 내역'), list.length > 1 && button('모두 넣기', () => { put(list.map((d) => d.tx)); toast(`${list.length}건을 넣었습니다.`); }, { class: 'btn small' })),
         el('ul', {}, list.map((d) => el('li', {}, el('span', { class: 'what' }, el('b', {}, d.r.name), el('small', {}, dayName(d.tx[DAY]))), el('span', { class: `sum ${d.tx[KIND]}` }, num(d.tx[AMT])),
           button('넣기', () => put([d.tx]), { class: 'btn small' }), button('건너뛰기', async (e) => { e.target.disabled = true; try { await saveSet({ rules: S.set.rules.map((r) => (r.id === d.r.id ? { ...r, skip: [...r.skip, d.ym] } : r)) }); } catch (x) { toast(x.message); e.target.disabled = false; } }, { class: 'text' }))))),
-      soonCard(),
+      dueCard(), soonCard(),
       el('section', { class: 'card' }, el('div', { class: 'head' }, el('h2', {}, '방금 적은 내역'), el('a', { href: '#list' }, '모두 보기')), recent.length ? el('ul', { class: 'rows' }, recent.map((x) => row(x, editTx))) : el('p', { class: 'dim' }, '아직 적은 내역이 없습니다. 예전 가계부가 있으면 설정의 자료 올리기에서 한 번에 넣을 수 있습니다.')))));
 }

@@ -1,6 +1,6 @@
 // 자료: 서버에서 받은 것과 아직 보내지 못한 것을 합쳐 들고 있습니다.
-import { ask, local, session, toast, today } from './common.js?v=1';
-export const S = { set: null, sums: {}, saved: {}, tx: new Map(), years: new Set(), stock: null, linked: false, version: 0 };
+import { ask, local, session, toast, today } from './common.js?v=2';
+export const S = { set: null, sums: {}, saved: {}, tx: new Map(), years: new Set(), stock: null, linked: false, version: 0, books: new Map(), lines: new Map(), receipts: [] }; // receipts: [사진 번호, 지출 번호], books: 여행과 부동산 묶음, lines: 묶음에 적은 지출
 export const [ID, DAY, KIND, CAT, WHO, MEMO, AMT, ACCT, AT] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 export const KIND_NAME = { out: '지출', in: '수입', save: '저축·투자' };
 const CACHE = 'gagyebu-state', WAIT = 'gagyebu-wait';
@@ -27,25 +27,29 @@ export function take(s) {
   raw = s; lined = {};
   S.set = s.set; S.sums = structuredClone(s.sums); S.saved = { ...s.saved }; S.version = s.version || 0; S.stock = s.stock; S.linked = s.linked;
   S.tx = new Map(s.tx.map((t) => [t[ID], fit(t)])); S.years = new Set([s.from, s.from + 1]);
-  for (const w of wait) if (w.d) lift(w.d); else lay(w.t);
+  S.books = new Map((s.books || []).map((b) => [b.id, b])); S.lines = new Map((s.lines || []).map((l) => [l.id, l])); S.receipts = s.receipts || [];
+  for (const w of wait) if (w.d) lift(w.d); else if (w.t) lay(w.t);
+  const hit = new Set(); wait.forEach((w) => apply(w, hit)); hit.forEach(post);
 }
 export function keepCopy() { if (session.kept() && raw) local.set(CACHE, JSON.stringify(raw)); }
 export function cached() { try { const c = session.kept() ? JSON.parse(local.get(CACHE)) : null; return c?.version >= 2 ? c : null; } catch { return null; } }
 // 받는 사이에 다른 내역을 저장했으면 그 내역이 빠진 자료일 수 있어 다시 받습니다
 export async function getState() { for (let i = 0; ; i++) { const n = sent, s = await ask('state'); if (n === sent || i > 2) return s; } }
-export function forget(all) { S.set = null; raw = null; lined = {}; S.tx = new Map(); local.set(CACHE, null); if (all) { wait = []; local.set(WAIT, null); } }
+export function forget(all) { S.set = null; raw = null; lined = {}; S.tx = new Map(); S.books = new Map(); S.lines = new Map(); S.receipts = []; local.set(CACHE, null); if (all) { wait = []; local.set(WAIT, null); } }
 export async function reload() { await flush(); take(await getState()); keepCopy(); changed(); }
 export async function needYear(y) {
   if (S.years.has(y) || !Object.keys(S.sums).some((m) => m.startsWith(`${y}-`))) return;
   const got = await ask('year', { year: y });
   S.years.add(y); lined = {};
-  const later = new Set(wait.map((w) => w.d || w.t[ID]));
-  for (const t of got.tx) if (!later.has(t[ID])) S.tx.set(t[ID], fit(t)); // 합계에는 이미 들어 있습니다
+  const later = new Set(wait.map(key));
+  for (const t of got.tx) if (!later.has(t[ID]) && !t[ID].startsWith('b-')) S.tx.set(t[ID], fit(t)); // 합계에는 이미 들어 있습니다
 }
 
 // ---------- 저장 ----------
 // 화면에는 바로 반영하고 뒤에서 보냅니다. 연결이 끊기면 기기에 두었다가 이어지면 보냅니다.
-function queue(ops) { const ids = new Set(ops.map((o) => o.d || o.t[ID])); wait = [...wait.filter((w) => !ids.has(w.d || w.t[ID])), ...ops]; local.set(WAIT, wait.length ? JSON.stringify(wait) : null); }
+const key = (w) => w.d || w.t?.[ID] || w.x || w.m?.id || w.k || w.i.id;
+const kindOf = (w) => (w.d ? 'd' : w.t ? 't' : 'b');
+function queue(ops) { const ids = new Set(ops.map(key)); wait = [...wait.filter((w) => !ids.has(key(w))), ...ops]; local.set(WAIT, wait.length ? JSON.stringify(wait) : null); }
 export function put(list) { list.forEach(lay); queue(list.map((t) => ({ t }))); changed(); flush(); }
 export function del(ids) { ids.forEach(lift); queue(ids.map((d) => ({ d }))); changed(); flush(); }
 const obj = (t) => ({ id: t[ID], day: t[DAY], cat: t[CAT], who: t[WHO], memo: t[MEMO], amount: t[AMT], acct: t[ACCT], at: t[AT] });
@@ -54,9 +58,9 @@ async function send() {
   let most = 300; // 서버가 받지 않은 묶음은 반씩 나눠, 잘못된 내역 하나만 빼고 나머지는 저장합니다
   while (wait.length && session.get()) {
     changed('sync');
-    const kind = wait[0].d ? 'd' : 't', part = [];
-    for (const w of wait) { if (!w[kind] || part.length >= most) break; part.push(w); }
-    try { if (kind === 'd') await ask('del', { ids: part.map((w) => w.d) }); else await ask('put', { list: part.map((w) => obj(w.t)) }); }
+    const kind = kindOf(wait[0]), part = [];
+    for (const w of wait) { if (kindOf(w) !== kind || part.length >= most) break; part.push(w); }
+    try { if (kind === 'd') await ask('del', { ids: part.map((w) => w.d) }); else if (kind === 'b') await ask('books', { ops: part }); else await ask('put', { list: part.map((w) => obj(w.t)) }); }
     catch (e) {
       if (e.status === 400 && part.length > 1) { most = Math.ceil(part.length / 2); continue; }
       if (e.status === 400) { drop(part); toast(`저장하지 못했습니다. ${e.message}`); getState().then((s) => { take(s); changed(); }).catch(() => {}); continue; }
@@ -64,12 +68,46 @@ async function send() {
     }
     sent++; most = Math.min(300, most * 2);
     drop(part);
-    if (!wait.length && raw) { raw = { ...raw, set: S.set, sums: S.sums, saved: S.saved, tx: [...S.tx.values()].filter((t) => +t[DAY].slice(0, 4) >= raw.from) }; raw = structuredClone(raw); keepCopy(); }
+    if (!wait.length && raw) { raw = { ...raw, set: S.set, sums: S.sums, saved: S.saved, tx: [...S.tx.values()].filter((t) => +t[DAY].slice(0, 4) >= raw.from || t[ID].startsWith('b-')), books: [...S.books.values()], lines: [...S.lines.values()] }; raw = structuredClone(raw); keepCopy(); }
   }
 }
 function drop(part) { const gone = new Set(part); wait = wait.filter((w) => !gone.has(w)); local.set(WAIT, wait.length ? JSON.stringify(wait) : null); }
 addEventListener('online', () => flush());
 setInterval(() => { if (wait.length && navigator.onLine !== false) flush(); }, 30000);
+
+// ---------- 여행과 부동산 ----------
+// 묶음에 지출을 적으면 합계를 가계부 내역 한 건(b-묶음번호)으로 넣습니다. 서버도 같은 방법으로 세므로 내역은 따로 보내지 않습니다.
+export const books = (type) => [...S.books.values()].filter((b) => b.type === type);
+export const linesOf = (id) => [...S.lines.values()].filter((l) => l.book === id).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.at - b.at));
+export const sumOf = (list, all) => list.reduce((n, l) => n + (!l.due && (all || !l.off) ? l.amount : 0), 0); // 앞으로 낼 돈(due)은 낸 뒤에 셉니다
+export function setReceipts(list) { S.receipts = list; if (raw) raw.receipts = list; keepCopy(); changed(); }
+export const bookOf = (txId) => S.books.get(/^b-([A-Za-z0-9]+)/.exec(txId)?.[1]);
+function apply(w, hit) {
+  if (w.m) { S.books.set(w.m.id, w.m); hit.add(w.m.id); }
+  else if (w.i) { const o = S.lines.get(w.i.id); if (o) hit.add(o.book); S.lines.set(w.i.id, w.i); hit.add(w.i.book); }
+  else if (w.k) { const o = S.lines.get(w.k); if (o) hit.add(o.book); S.lines.delete(w.k); }
+  else if (w.x) { S.books.delete(w.x); for (const l of S.lines.values()) if (l.book === w.x) S.lines.delete(l.id); hit.add(w.x); }
+}
+export function bookCat(type) {
+  const name = type === 'trip' ? '여행비' : '부동산', has = (id) => S.set.cats.some((c) => c.id === id);
+  let id = type === 'trip' ? 'trip' : 'house';
+  for (let i = 0; i < 50 && !has(id) && S.set.gone?.[id]; i++) id = S.set.gone[id];
+  if (has(id)) return id;
+  const out = S.set.cats.filter((c) => c.kind === 'out');
+  return (out.find((c) => c.name.replace(/\s/g, '') === name) || out.find((c) => c.id === 'etc') || out[0] || S.set.cats[0]).id;
+}
+// 가계부에 넣을 내역. 서버의 posts와 같은 방법으로 셉니다
+function post(id) {
+  for (const k of [...S.tx.keys()]) if (k === `b-${id}` || k.startsWith(`b-${id}-`)) lift(k);
+  const b = S.books.get(id), by = {};
+  if (!b || (b.type === 'estate' && (!b.done || b.post === 'none'))) return;
+  for (const l of linesOf(id)) if (!l.off && !l.due) { const k = b.type === 'estate' && b.post === 'month' ? `-${l.day.slice(0, 7)}` : '', o = (by[k] ||= { day: '', amount: 0, at: b.at }); o.amount += l.amount; o.at = Math.max(o.at, l.at); if (l.day > o.day) o.day = l.day; }
+  for (const [k, o] of Object.entries(by)) if (o.amount) lay([`b-${id}${k}`, b.type === 'trip' ? b.start : k ? o.day : b.done, 'out', bookCat(b.type), S.set.people.includes('함께') ? '함께' : '', b.name, o.amount, '', o.at]);
+}
+// ops: { m: 묶음 }, { x: 지울 묶음 번호 }, { i: 지출 }, { k: 지울 지출 번호 }
+// 묶음을 먼저, 지출을 나중에 보내야 서버가 어느 묶음의 지출인지 압니다
+export function change(ops) { const hit = new Set(); ops.forEach((w) => apply(w, hit)); hit.forEach(post); queue(ops); const own = wait.filter((w) => w.m), rest = wait.filter((w) => !w.m); wait = [...own, ...rest]; local.set(WAIT, JSON.stringify(wait)); changed(); flush(); }
+export const amountOf = (l) => (l.cur === 'KRW' ? Math.round(l.price) : l.manual ? Math.round(l.amount) : Math.round(l.price * l.rate));
 
 // 항목, 자산, 정기 내역처럼 한꺼번에 저장하는 것
 // move: 지우는 항목의 내역을 옮길 곳 { 지울 항목: 옮길 항목 }
@@ -141,7 +179,7 @@ export function due() {
   for (const ym of [prev(t), t.slice(0, 7)]) for (const r of S.set.rules) {
     const amount = ruleAmount(r, ym), day = ruleDay(r, ym), id = ruleId(r, ym);
     if (!amount || day > t || day < S.set.open.day || r.skip.includes(ym) || S.tx.has(id) || !S.set.cats.some((c) => c.id === r.cat)) continue;
-    const mine = all.find((x) => !met.has(x[ID]) && !x[ID].startsWith('r-') && x[CAT] === r.cat && x[AMT] === amount && x[DAY].startsWith(ym));
+    const mine = all.find((x) => !met.has(x[ID]) && !/^[rb]-/.test(x[ID]) && x[CAT] === r.cat && x[AMT] === amount && x[DAY].startsWith(ym));
     if (mine) met.add(mine[ID]); else out.push({ r, ym, tx: [id, day, cat(r.cat).kind, r.cat, r.who, r.name, amount, r.acct, Date.now()] });
   }
   return out;

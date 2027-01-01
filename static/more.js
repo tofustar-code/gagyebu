@@ -1,9 +1,10 @@
 // 설정: 항목, 자료 올리기, 이월 금액, 주식투자전략 연결, 로그인한 기기
-import { logout } from './app.js?v=1';
-import { ask, button, dialog, el, formDialog, moneyInput, newId, toast, today, won } from './common.js?v=1';
-import { SERVER } from './config.js?v=1';
-import { tick, chooseFile } from './importer.js?v=1';
-import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cash, cat, cats, everything, flush, later, reload, saveSet, startOver, waiting } from './store.js?v=1';
+import { logout } from './app.js?v=2';
+import { ask, button, dialog, el, formDialog, moneyInput, newId, toast, today, won } from './common.js?v=2';
+import { SERVER } from './config.js?v=2';
+import { tick, chooseFile } from './importer.js?v=2';
+import { showBox } from './trip.js?v=2';
+import { ACCT, AMT, CAT, DAY, ID, KIND, KIND_NAME, MEMO, S, WHO, cash, cat, cats, change, everything, flush, later, reload, saveSet, startOver, waiting } from './store.js?v=2';
 
 // ---------- 지출, 수입, 저축·투자 항목 ----------
 const tab = { kind: 'out' }, FIRST = { out: '생활', in: '기타', save: '저축' }, flat = (x) => x.replace(/\s/g, '');
@@ -91,11 +92,11 @@ function shareForm() {
 }
 const give = (name, parts, type) => { const url = URL.createObjectURL(new Blob(parts, { type })); el('a', { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
 // 전체 백업: 내역과 계좌, 연금, 항목까지 한 파일에. 자료 올리기에서 되돌릴 수 있습니다
-async function backup() { const tx = await everything(); give(`가계부 백업 ${today()}.json`, [JSON.stringify({ app: 'gagyebu', version: 1, at: Date.now(), set: S.set, tx })], 'application/json'); return tx; }
+async function backup() { const tx = await everything(); give(`가계부 백업 ${today()}.json`, [JSON.stringify({ app: 'gagyebu', version: 1, at: Date.now(), set: S.set, tx, books: [...S.books.values()], lines: [...S.lines.values()] })], 'application/json'); return tx; }
 // 새로 시작하기: 백업을 받은 뒤에만 지울 수 있습니다
 function fresh() {
   const y = today() >= `${today().slice(0, 4)}-07-01` ? +today().slice(0, 4) + 1 : +today().slice(0, 4), start = el('input', { type: 'month', value: `${y}-01`, placeholder: '2027-01', required: true }), money = moneyInput({ placeholder: '0' }), info = el('p', { class: 'dim', role: 'status' }, '먼저 백업을 받아야 지울 수 있습니다.');
-  const keep = { accts: tick('저축·예금·주식 표의 금액', '고르지 않으면 줄은 두고 금액만 비웁니다', false), rules: tick('정기 내역과 연금', '', false), debts: tick('빌린 돈, 빌려준 돈, 맡겨둔 돈', '', false) };
+  const keep = { accts: tick('저축·예금·주식 표의 금액', '고르지 않으면 줄은 두고 금액만 비웁니다', false), rules: tick('정기 내역과 연금', '', false), debts: tick('빌린 돈, 빌려준 돈, 맡겨둔 돈', '', false), books: tick('여행과 부동산 기록', '고르지 않으면 적은 경비와 지출까지 모두 지웁니다', true) };
   let tx = null, accts = [];
   const save = button('1. 백업 받기', async () => {
     save.disabled = true;
@@ -109,7 +110,8 @@ function fresh() {
     try {
       const v = { open: { amount: money.amount(), day: `${start.value}-01` }, accts: keep.accts[0].checked ? accts : accts.map((a) => ({ ...a, base: 0, gain: 0, day: '' })), loose: 0, docs: [] };
       for (const k of ['rules', 'debts']) if (!keep[k][0].checked) v[k] = [];
-      await startOver(tx.map((t) => t[ID]), v);
+      await startOver(tx.map((t) => t[ID]).filter((id) => !id.startsWith('b-')), v);
+      if (!keep.books[0].checked && S.books.size) change([...S.books.keys()].map((x) => ({ x })));
       d.close(); location.hash = 'add'; toast('새로 시작할 준비가 끝났습니다.');
     } catch (e) { toast(`끝내지 못했습니다. 다시 눌러 주세요. ${e.message}`); go.disabled = save.disabled = false; go.textContent = '2. 지우고 새로 시작'; }
   }, { class: 'btn main', disabled: true });
@@ -132,6 +134,7 @@ export function more(view) {
       item('자료 내려받기', '모든 해의 내역을 엑셀에서 열 수 있는 파일로 저장합니다', '내려받기', download),
       item('전체 백업', '내역, 계좌, 연금, 항목을 한 파일로 저장합니다. 자료 올리기에서 되돌립니다', '백업', (e) => { const b = e.target; b.disabled = true; backup().catch((x) => toast(x.message)).finally(() => { b.disabled = false; }); }),
       item('새로 시작하기', '백업을 받고 기존 자료를 모두 지운 뒤 새해부터 시작합니다', '시작', fresh),
+      s && S.version >= 5 && item('적기 화면의 여행 경비 입력창', s.hideTrip ? '숨겨 두었습니다. 여행 화면에서는 그대로 적을 수 있습니다' : '진행 중인 여행이 있을 때 입력창 위에 보입니다', s.hideTrip ? '보이기' : '숨기기', () => showBox(!!s.hideTrip)),
       item('이월 금액', s.open.day ? `${s.open.day.slice(0, 7).replace('-', '년 ')}월부터 ${won(s.open.amount)}으로 시작` : `${won(s.open.amount)}으로 시작`, '고치기', () => formDialog('이월 금액', [{ key: 'amount', label: '처음에 있던 현금', type: 'money' }, { key: 'day', label: '언제부터', type: 'month', hint: '이 달부터의 내역으로 남은 현금을 셉니다. 비우면 모두 셉니다' }], { amount: s.open.amount, day: s.open.day.slice(0, 7) }, async (d) => { if (d.day && !/^\d{4}-\d{2}$/.test(d.day)) throw new Error('달은 2026-01처럼 적어 주세요.'); await saveSet({ open: { amount: d.amount, day: d.day ? `${d.day}-01` : '' } }); toast('저장했습니다.'); })),
       item('가족 이름', s.people.join(', '), '고치기', () => formDialog('가족 이름', [{ key: 'people', label: '쉼표로 나눠 적으세요', type: 'text', need: true, hint: '이미 적은 내역의 이름은 바뀌지 않습니다' }], { people: s.people.join(', ') }, async (d) => { await saveSet({ people: d.people.split(',').map((x) => x.trim()) }); toast('저장했습니다.'); })),
       item('주식투자전략 연결', S.linked ? '연결되어 있습니다' : '보유 주식의 원금과 수익을 자산 표에 불러옵니다', S.linked ? '끊기' : '연결', link),

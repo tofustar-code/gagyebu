@@ -1,5 +1,5 @@
 // 화면이 함께 쓰는 기능
-import { SERVER } from './config.js?v=1';
+import { SERVER } from './config.js?v=2';
 AbortSignal.timeout ??= (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 export const $ = (sel, root = document) => root.querySelector(sel);
 if (window.top !== window) { document.documentElement.replaceChildren(); throw new Error('허용되지 않는 화면입니다.'); }
@@ -36,7 +36,7 @@ function device() {
   return `${/Windows/.test(ua) ? 'Windows PC' : /Android/.test(ua) ? '안드로이드' : /iPhone/.test(ua) ? '아이폰' : /iPad|Macintosh/.test(ua) ? (navigator.maxTouchPoints > 1 ? '아이패드' : '맥') : '기타 기기'} ${/Edg\//.test(ua) ? 'Edge' : /Whale\//.test(ua) ? '웨일' : /SamsungBrowser/.test(ua) ? '삼성 인터넷' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '브라우저'}`;
 }
 // 읽기와 put은 여러 번 보내도 결과가 같아 끊기면 다시 보냅니다.
-const AGAIN = new Set(['state', 'year', 'stock', 'devices', 'put']);
+const AGAIN = new Set(['state', 'year', 'stock', 'devices', 'put', 'books', 'receipt', 'receipt/add', 'receipt/del']);
 export async function ask(action, body = {}) {
   if (!SERVER) throw new Error('아직 서버 주소가 없습니다. 설치 안내에 따라 config.js에 주소를 넣어 주세요.');
   for (let left = AGAIN.has(action) ? 1 : 0; ; left--) {
@@ -68,15 +68,17 @@ export function dialog(title, ...content) {
   d.showModal();
   return d;
 }
-// 입력 창. fields: { key, label, type: text|money|date|month|number|long|pick, options: [[값, 이름]], need, hint }
+// 입력 창. fields: { key, label, type: text|money|date|month|number|long|pick|tick, options: [[값, 이름]], need, hint }
 export function formDialog(title, fields, value, onsave, extra) {
   const error = el('p', { class: 'error', role: 'alert', hidden: true }), ok = el('button', { class: 'btn main' }, '저장');
   let dirty = false;
   const box = {};
   const nodes = fields.map((f) => {
     const v = value[f.key], first = f.need && f.type === 'pick' ? f.options[0]?.[0] : '';
-    const input = f.type === 'long' ? el('textarea', { rows: 4, maxlength: 6000 }) : f.type === 'pick' ? el('select', {}, !f.need && el('option', { value: '' }, '고르지 않음'), f.options.map(([k, n]) => el('option', { value: k }, n)))
+    const input = f.type === 'tick' ? el('input', { type: 'checkbox' }) : f.type === 'long' ? el('textarea', { rows: 4, maxlength: 6000 }) : f.type === 'pick' ? el('select', {}, !f.need && el('option', { value: '' }, '고르지 않음'), f.options.map(([k, n]) => el('option', { value: k }, n)))
       : f.type === 'money' ? moneyInput() : el('input', { type: ['date', 'month'].includes(f.type) ? f.type : 'text', inputmode: f.type === 'number' ? 'decimal' : null, maxlength: 200, autocomplete: 'off', placeholder: f.type === 'month' ? '2030-03' : null });
+    input.name = f.key;
+    if (f.type === 'tick') { input.checked = !!v; box[f.key] = input; return el('label', { class: 'tick' }, input, el('span', {}, f.label, f.hint && el('small', {}, f.hint))); }
     if (f.type === 'money') input.put(v); else input.value = v ?? first ?? '';
     input.required = !!f.need;
     box[f.key] = input;
@@ -86,7 +88,7 @@ export function formDialog(title, fields, value, onsave, extra) {
     e.preventDefault();
     error.hidden = true; ok.disabled = true;
     const out = {};
-    for (const f of fields) out[f.key] = f.type === 'money' ? box[f.key].amount() : f.type === 'number' ? parseFloat(box[f.key].value) || 0 : box[f.key].value.trim();
+    for (const f of fields) out[f.key] = f.type === 'tick' ? (box[f.key].checked ? 1 : 0) : f.type === 'money' ? box[f.key].amount() : f.type === 'number' ? parseFloat(box[f.key].value.replace(/,/g, '')) || 0 : box[f.key].value.trim();
     try { await onsave(out); d.close(); } catch (err) { error.textContent = err.message; error.hidden = false; }
     ok.disabled = false;
   } }, nodes, error, el('div', { class: 'actions' }, extra, ok));
